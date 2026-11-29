@@ -1,0 +1,132 @@
+{
+  "schema": "chronoreg-public-web-facts-v1",
+  "purpose": "Product-only paraphrased official web facts; no approval or change of research corpus; no original HTML bytes; do not extrapolate to other dates.",
+  "records": {
+    "services": {
+      "url": "https://uet.edu.vn/mot-van-ban-mau-bieu/",
+      "title": "Các thủ tục hành chính và mẫu biểu dành cho sinh viên",
+      "page_date": "2017-07-25",
+      "observed": "2026-11-29",
+      "qualification": "Published page is revised; update date and legal effective date are not stated. Room assignments conflict with current office page. Current web guidance only, not a historical determination.",
+      "portal": "https://studenthub.uet.edu.vn/",
+      "service_point": "Phòng 107–G2",
+      "items": {
+        "certificate": {
+          "label": "Giấy xác nhận sinh viên",
+          "steps": [
+            "Đăng nhập StudentHub, mở Thủ tục hành chính và tạo yêu cầu loại giấy xác nhận cần dùng."
+          ],
+          "timing": "Trang hướng dẫn nêu 1 ngày làm việc để nhận kết quả.",
+          "collection": true
+        },
+        "card": {
+          "label": "Cấp lại thẻ sinh viên tích hợp ngân hàng",
+          "steps": [
+            "Cập nhật thông tin và ảnh cá nhân trên StudentHub, sau đó tạo yêu cầu.",
+            "Nhận tờ khai ở bộ phận tiếp nhận, nộp tại BIDV 106 Hoàng Quốc Việt."
+          ],
+          "timing": "Ngân hàng thông báo khi thẻ sẵn sàng.",
+          "collection": true
+        },
+        "transcript": {
+          "label": "Xin bảng điểm",
+          "steps": [
+            "Tạo yêu cầu cấp bảng điểm tại mục thủ tục hành chính trên StudentHub."
+          ],
+          "timing": "Trang hướng dẫn nêu nhận sau 15h thứ Tư hoặc thứ Sáu.",
+          "collection": true
+        },
+        "exam_review": {
+          "label": "Xin xem lại bài thi",
+          "steps": [
+            "Tạo yêu cầu trên StudentHub trong 5 ngày làm việc kể từ khi công bố điểm."
+          ],
+          "timing": "Phòng Đào tạo thông báo kết quả bằng văn bản khi kết thúc đợt xét.",
+          "collection": false
+        },
+        "exam_delay": {
+          "label": "Xin hoãn thi",
+          "steps": [
+            "Tạo yêu cầu trên StudentHub và đính kèm minh chứng; nộp trước ngày thi ít nhất 3 ngày hoặc ngay sau khi thi."
+          ],
+          "timing": null,
+          "collection": false
+        },
+        "conduct_certificate": {
+          "label": "Xác nhận điểm rèn luyện",
+          "steps": [
+            "Tạo yêu cầu xác nhận trên StudentHub."
+          ],
+          "timing": "Trang hướng dẫn nêu nhận kết quả sau 1 ngày làm việc.",
+          "collection": true
+        },
+        "temporary_diploma": {
+          "label": "Giấy chứng nhận tốt nghiệp tạm thời",
+          "steps": [
+            "Sau khi đã có quyết định công nhận tốt nghiệp, tạo yêu cầu trên StudentHub."
+          ],
+          "timing": "Trang hướng dẫn nêu nhận sau 15h thứ Tư hoặc thứ Sáu.",
+          "collection": true
+        }
+      }
+    },
+    "training_office": {
+      "url": "https://uet.edu.vn/phong-dao-tao/",
+      "title": "Phòng Đào tạo",
+      "page_date": "2017-08-23",
+      "observed": "2026-11-29",
+      "qualification": "Public organization page; update/effective date not stated.",
+      "function": "Phụ trách chương trình đào tạo, tuyển sinh, tổ chức giảng dạy, kế hoạch học tập và bảo đảm chất lượng.",
+      "contact": "Phòng 110, nhà UET2, Hòa Lạc; bộ phận tiếp người học: phòng 105, nhà G2, 144 Xuân Thủy."
+    },
+    "student_office": {
+      "url": "https://uet.edu.vn/phong-cong-tac-sinh-vien/",
+      "title": "Phòng Công tác Sinh viên",
+      "page_date": "2017-08-23",
+      "observed": "2026-11-29",
+      "qualification": "Public organization page; update/effective date not stated.",
+      "function": "Quản lý người học, thủ tục hành chính, thẻ, chế độ chính sách, học bổng, đánh giá rèn luyện và các hoạt động hỗ trợ sinh viên.",
+      "contact": "Phòng 216 và 218, nhà UET2, Hòa Lạc; bộ phận một cửa: phòng 105, nhà UET2."
+    },
+    "campus": {
+      "url": "https://uet.edu.vn/truong-dai-hoc-cong-nghe-dhqghn-trien-khai-de-an-ho-tro-sinh-vien-nam-nhat-on-dinh-cho-o-yen-tam-hoc-tap-tai-hoa-lac/",
+      "title": "Đề án hỗ trợ sinh viên năm nhất học tập tại Hòa Lạc",
+      "page_date": "2026-08-14",
+      "observed": "2026-11-29",
+      "qualification": "Announced plan for QH-2026; not a current timetable for every cohort.",
+      "campus": "Cơ sở Hòa Lạc, Khu đô thị ĐHQGHN",
+      "cohort": "QH-2026 (K71)",
+      "academic_year": "2026–2027"
+    },
+    "research": {
+      "url": "https://uet.edu.vn/hoi-nghi-sinh-vien-nghien-cuu-khoa-hoc-truong-dai-hoc-cong-nghe-lan-thu-22-nhieu-cong-trinh-huong-toi-cac-linh-vuc-cong-nghe-cao/",
+      "title": "Hội nghị sinh viên nghiên cứu khoa học lần thứ 22",
+      "page_date": "2026-05-05",
+      "observed": "2026-11-29",
+      "qualification": "News evidence of past participation, not comprehensive eligibility rules.",
+      "fact": "Bản tin hội nghị ngày 05/05/2026 ghi nhận sinh viên đã tham gia nhóm nghiên cứu từ năm thứ nhất và năm thứ hai."
+    },
+    "language_k69": {
+      "url": "https://uet.edu.vn/mien-hoc-mien-thi-va-chuyen-doi-diem-cac-hoc-phan-ngoai-ngu-cho-sinh-vien-khoa-k69/",
+      "title": "Thông báo minh chứng ngoại ngữ K69",
+      "page_date": "2024-08-30",
+      "observed": "2026-11-29",
+      "qualification": "Thông báo đầu khóa K69, không phải thủ tục nộp hiện hành sau thời hạn.",
+      "cohort": 2024,
+      "deadline": "24/09/2024",
+      "rule": "Thông báo đầu khóa K69 quy định nộp chứng chỉ đạt chuẩn trong 30 ngày từ nhập học để được xét miễn học, miễn thi và chuyển đổi điểm.",
+      "contact": "Phòng Đào tạo: dungnn09@vnu.edu.vn"
+    },
+    "language_k70": {
+      "url": "https://uet.edu.vn/nop-minh-chung-mien-hoc-mien-thi-va-chuyen-doi-diem-cac-hoc-phan-ngoai-ngu-cho-sinh-vien-khoa-k70-qh-2025-icq/",
+      "title": "Thông báo minh chứng ngoại ngữ K70",
+      "page_date": "2025-09-03",
+      "observed": "2026-11-29",
+      "qualification": "Thông báo riêng K70; không suy rộng cho khóa khác.",
+      "cohort": 2025,
+      "deadline": "23/09/2025",
+      "rule": "Thông báo K70 nêu sau hạn đầu khóa, chứng chỉ được xét công nhận chuẩn đầu ra nhưng không được miễn học, miễn thi hoặc chuyển đổi điểm.",
+      "contact": "Phòng Đào tạo: dungnn09@vnu.edu.vn"
+    }
+  }
+}

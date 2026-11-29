@@ -15,7 +15,7 @@ def stage(repo,source):
  manifest=json.loads((source/'release_manifest.json').read_text(encoding='utf8'))
  paths=manifest['files']
  for name,digest in paths.items():
-  if Path(name).name!=name or not name.endswith(('.py','.md')):raise ValueError('Invalid manifest path')
+  if Path(name).name!=name or name in ('.','..') or not name.endswith(('.py','.md','.json','.txt','.cmd','.ps1','.sh')) or (source/name).is_symlink():raise ValueError('Invalid manifest path')
   if hashlib.sha256((source/name).read_bytes()).hexdigest()!=digest:raise ValueError('Changed release file: '+name)
  dest.parent.mkdir(exist_ok=True)
  with tempfile.TemporaryDirectory(prefix='.advisor-stage-',dir=dest.parent) as tmp:

@@ -94,9 +94,12 @@ class CourseReferenceTests(unittest.TestCase):
         for i,h in enumerate(cases):
             with self.subTest(i=i):
                 self.assertEqual([v['credits'] for v in a.read_rows(h+'\n|10.|MAT1093|Đại số|4|30|30|| |',False)],[4])
-    def test_name_excerpt_not_reconstructed(self):
+    def test_name_excerpt_literal_adjacent_cells(self):
         raw=HEADER+'\n|||Cấu trúc dữ liệu và giải thuật||||||\n|20|INT2210|Data Structures and Algorithms|4|45|15||INT100|'
-        self.assertEqual(a.read_rows(raw,False)[0]['name_excerpt'],'Data Structures and Algorithms')
+        r=a.read_rows(raw,False)[0]
+        self.assertEqual(r['name_excerpt'],'Cấu trúc dữ liệu và giải thuật Data Structures and Algorithms')
+        self.assertEqual(r['name_source_lines'],[2,3])
+        self.assertEqual(r['credits'],4)
 
     def test_two_letter_codes_and_prerequisites(self):
         h='|STT|Mã học phần|Học phần|Số tín chỉ|Số giờ học tập||||Mã học phần tiên quyết|'

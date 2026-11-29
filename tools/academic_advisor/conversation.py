@@ -95,21 +95,116 @@ def next_context(question,result,prior=None):
     if len(question)<=1500 and public_year(question):return {'kind':'public_year','question':question}
     return {}
 
+def academic_scope_snapshot(data):
+    from advisor_student_dialogue import valid_scope
+    from advisor_source_precision import PROGRAMS
+    if not isinstance(data,dict) or not valid_scope(data):return {}
+    clean={k:data[k] for k in ('kind','program','cohort')}
+    if data.get('home_program') in PROGRAMS and type(data.get('home_cohort')) is int and 2019<=data['home_cohort']<=2026:
+        clean.update(home_program=data['home_program'],home_cohort=data['home_cohort'])
+    if data.get('focus') in ('total','overview','outcomes','thesis','career'):clean['focus']=data['focus']
+    if type(data.get('previous_cohort')) is int and 2019<=data['previous_cohort']<=2026:clean['previous_cohort']=data['previous_cohort']
+    return clean
+
+
+def academic_return(question):
+    n=norm(question)
+    if re.search(r'\b(?:hoc phi|hoc bong|tuyen sinh|cpa|gpa|quy che|chung chi|thac si|tien si)\b',n):return False
+    return bool(re.search(r'\b(?:ngoai ngu dau ra|chuan ngoai ngu|chuan dau ra ngoai ngu)\b.*\b(?:cua em|cua minh|cua toi|nganh em|nganh minh|nganh toi)\b|\b(?:quay lai|tro lai)\b.*\b(?:chuong trinh|ctdt|nganh|khoa)\b|\b(?:nganh|chuong trinh|ctdt) (?:cua )?(?:minh|em|toi)\b',n))
+
+
 def add_conversation(s, dispatch, request_type, root=None):
     state=Context()
     from reference_knowledge import ReferenceLibrary
     reference_library=ReferenceLibrary(root) if root is not None else None
-    from fastapi.responses import JSONResponse
+    s._advisor_reference_library=reference_library
+    from fastapi.responses import JSONResponse as RawJSONResponse
     def unpack(response):
         return json.loads(response.body) if hasattr(response,'body') else dict(response)
+    from advisor_interactive_budget import interactive, annotate
     @s.app.post('/api/advisor/chat')
+    @interactive
     def conversation(req:AdvisorChatRequest):
         auto=req.force_engine in (None,'auto')
         raw=req.question.strip()
+        synthesis_attempted=False
+        synthesis_diagnostics={}
+        def try_synthesis():
+            nonlocal synthesis_attempted
+            if (synthesis_attempted or not auto or not product or risk.risk_tier=='RED' or
+                root is None or reference_library is None or req.mssv or classified_id or
+                not getattr(s,'_semantic_pilot',False)):
+                return None
+            synthesis_attempted=True
+            # Exact-period, reviewed literal evidence must precede the weaker
+            # archive selector. The reviewed route rechecks the current ledger,
+            # source hash, period, focus and eligible chunk itself. Never relax
+            # its gates or promote an archive-only result to reviewed evidence.
+            if prior.get('kind') not in ('student','advisor_task','semantic_task','advisor_mission'):
+                from advisor_evidence import retrieve
+                from knowledge import requested_period
+                years,academic=requested_period(raw)
+                if academic and len(years)==1:
+                    verified=retrieve(raw,getattr(s,'_advisor_evidence_index',None),enabled=True)
+                    if verified is not None and verified[0].get('metadata',{}).get('advisor_intent')=='public_evidence':
+                        r,data=verified;r['question']=raw;r['routing']['risk_tier']=risk.risk_tier
+                        r['metadata']['advisor_experience']=True
+                        r['context_resolution']={'kind':'public_evidence','original_question':raw,'effective_question':raw}
+                        r['context_token']=issue_context(data,r)
+                        return r
+            from advisor_grounded_answer import route as synthesis_route
+            found=synthesis_route(reference_library,raw,synthesis_prior,diagnostics=synthesis_diagnostics)
+            if synthesis_diagnostics.get('outcome') not in (None,'not_public_scope'):
+                from advisor_interactive_budget import finish_public_synthesis
+                finish_public_synthesis()
+            if found is None:return None
+            r,data=found;r['question']=raw;r['routing']['risk_tier']=risk.risk_tier
+            r['metadata']['advisor_experience']=True
+            r['context_resolution']={'kind':'grounded_public','original_question':raw,'effective_question':raw}
+            r['context_token']=issue_context(data,r)
+            return r
+        def JSONResponse(*,content):
+            if auto and req.experience=='advisor':
+                from advisor_quality_gate import finalize
+                content=finalize(content,raw)
+                # An unqualified excerpt is not an answer. Recover using fresh
+                # scoped evidence, not by sending the rejected text to the model.
+                if content.get('metadata',{}).get('quality_gate_reason') in ('unqualified_excerpt','incomplete_multi_topic','wrong_topic'):
+                    recovered=try_synthesis()
+                    if recovered is not None:content=finalize(recovered,raw)
+            if auto and product and root is not None and risk.risk_tier!='RED' and not req.mssv and not classified_id and getattr(s,'_semantic_pilot',False):
+                from advisor_knowledge_use import augment
+                content=augment(root,raw,synthesis_prior,content)
+            if synthesis_diagnostics:
+                content.setdefault('metadata',{})['grounded_retrieval']=dict(synthesis_diagnostics)
+            if auto and product:
+                from advisor_display import present
+                content=present(content)
+            # Keep signed academic scope across public topics and failed public lookups,
+            # without replacing the active topic or carrying private/forced contexts.
+            if auto and product and risk.risk_tier!='RED' and not req.mssv and not classified_id:
+                from advisor_grounded_answer import PRIVATE,UNSAFE
+                current=state.read(content.get('context_token'))
+                kind=current.get('kind')
+                meta=content.get('metadata') or {}
+                if (saved_academic and not PRIVATE.search(norm(raw)) and not UNSAFE.search(norm(raw)) and
+                    not re.search(r'https?://|\S+@\S+',raw) and (kind not in ('student','advisor_mission','advisor_task','semantic_task','advisor_agent') or (kind=='advisor_agent' and current.get('topic')=='reviewed_rate')) and
+                    meta.get('advisor_category')!='STUDENT_STATUS' and not (meta.get('advisor_entities') or {}).get('mssv')):
+                    if not academic_scope_snapshot(current):
+                        current.pop('exp',None)
+                        current['academic_scope']=saved_academic
+                        current.setdefault('kind','public_study_memory')
+                        token=state.issue(current)
+                        if len(token)<=8000:content['context_token']=token
+            return RawJSONResponse(content=annotate(content))
         def call(q,sid):return unpack(dispatch(request_type(question=q,force_engine=req.force_engine,mssv=sid)))
         # Never reinterpret explicit experiment modes or RED queries.
         risk=s._router.route_decision(raw)
         prior=state.read(req.context_token)
+        parked_academic=prior.pop('academic_scope',None)
+        saved_academic=academic_scope_snapshot(prior) or academic_scope_snapshot(parked_academic)
+        if prior.get('kind')=='public_study_memory':prior={}
+        synthesis_prior=dict(prior)
         product=req.experience=='advisor'
         # One parked mission, only during a verified public-source interlude.
         # It is never injected into another task or a model prompt. A new
@@ -122,6 +217,9 @@ def add_conversation(s, dispatch, request_type, root=None):
         def issue_context(data,result):
             if not data:return None
             clean=dict(data);clean.pop('parked_mission',None)
+            if product and clean.get('kind')=='public_study_scope' and prior.get('kind')=='public_study_scope':
+                for key in ('home_program','home_cohort'):
+                    if key in prior:clean.setdefault(key,prior[key])
             if product and clean.get('kind')=='student' and callable(getattr(s,'_get_active_roster',None)):
                 from quality_workflows import snapshot
                 clean['scope']=snapshot(s._get_active_roster())
@@ -149,6 +247,16 @@ def add_conversation(s, dispatch, request_type, root=None):
             r=response('Dạ cô, phiên này chưa có nhiệm vụ tư vấn còn hiệu lực để quay lại. Cô chọn hồ sơ hoặc nêu lại yêu cầu nhé.','advisor_clarification')
             r['question']=raw;r['routing']['risk_tier']=risk.risk_tier;r['context_token']=None
             return JSONResponse(content=r)
+        if auto and product and root is not None and not req.mssv:
+            from advisor_public_guard import boundary
+            from advisor_document_overview import named_archive
+            early=boundary(raw,prior)
+            if early is None:
+                early=named_archive(reference_library,raw,prior,metadata_only=risk.risk_tier=='RED')
+            if early is not None:
+                r,data=early;r['question']=raw;r['routing']['risk_tier']=risk.risk_tier
+                r['metadata']['advisor_experience']=True;r['context_token']=None
+                return JSONResponse(content=r)
         # A separate read-only source decision, never permission to perform an
         # exception. Research and forced modes retain the original gate.
         if auto and product and root is not None and not req.mssv:
@@ -167,14 +275,122 @@ def add_conversation(s, dispatch, request_type, root=None):
         if hasattr(s,'_router') and hasattr(s._router,'classify_query') and hasattr(s,'_get_active_roster'):
             _,entities=s._router.classify_query(raw,roster=s._get_active_roster(),mssv=req.mssv)
             classified_id=(entities or {}).get('mssv')
+        if product and not req.mssv and not classified_id and saved_academic and academic_return(raw):
+            from advisor_uet_fast import safe
+            if safe(raw,prior) or (prior.get('kind')=='advisor_agent' and prior.get('topic')=='reviewed_rate' and safe(raw,{})):
+                prior=dict(saved_academic);synthesis_prior=dict(prior)
         # Signed, scope-checked transitions and public table requests, before model fallback.
         if product and root is not None and callable(getattr(s,'_get_active_roster',None)):
+            if not req.mssv and not classified_id and not prior and re.fullmatch(r'(?:the|vay|con) (?:nam hoc |nam )?20\d{2}(?: 20\d{2})? thi sao',norm(raw)):
+                from quality_routes import response
+                r=response('Bạn muốn đối chiếu thông tin nào trong năm đó: học phí, học bổng, tuyển sinh, lịch học hay quy chế?', 'advisor_clarification')
+                r['question']=raw;r['routing']['risk_tier']=risk.risk_tier;r['context_token']=None
+                return JSONResponse(content=r)
+            if not req.mssv and not classified_id:
+                from advisor_student_dialogue import continue_total_scope
+                continued_scope=continue_total_scope(root,raw,prior)
+                if continued_scope is not None:
+                    r,data=continued_scope;r['question']=raw;r['routing']['risk_tier']=risk.risk_tier
+                    r['metadata']['advisor_experience']=True
+                    r['context_resolution']={'kind':'academic_credit_clarification','original_question':raw,'effective_question':raw}
+                    r['context_token']=issue_context(data,r)
+                    return JSONResponse(content=r)
+            # A new topic cancels an unfinished slot request. Never inject a
+            # partial program/cohort into unrelated or private workflows.
+            if prior.get('kind')=='public_credit_clarification':
+                prior={};synthesis_prior={}
+            if not req.mssv and not classified_id:
+                from advisor_uet_fast import route_public
+                from advisor_typed_fees import route as typed_pending
+                from advisor_typed_fees import PAIR as fee_year_pair
+                fee_compare=not prior and len(fee_year_pair.findall(raw))==2 and re.search(r'\b(?:so sanh|chenh bao nhieu|chenh lech)\b',norm(raw)) and re.search(r'\bhoc lai\b',norm(raw))
+                found=typed_pending(root,raw,prior) if prior.get('kind') in ('public_fee_pending','public_fee') or fee_compare else None
+                if found is None:found=route_public(root,raw,prior)
+                if found is not None:
+                    r,data=found;r['question']=raw;r['routing']['risk_tier']=risk.risk_tier
+                    r['metadata']['advisor_experience']=True
+                    r['context_resolution']={'kind':'uet_data_first','original_question':raw,'effective_question':raw}
+                    r['context_token']=issue_context(data,r)
+                    return JSONResponse(content=r)
+            # Complete, explicit hypothetical arithmetic must not consume the
+            # document/model budget. Do not bypass RED or student scopes.
+            if not req.mssv and not classified_id and prior.get('kind') not in ('student','advisor_mission'):
+                from experience_routes import cpa_route
+                calc=cpa_route(raw,prior,delta_only=False)
+                if calc is not None and (calc[0].get('metadata',{}).get('simulation',{}).get('status')=='calculated' or (not prior and re.search(r'\b(?:cpa|gpa tich luy)\b',norm(raw)))):
+                    r,data=calc;r['question']=raw;r['routing']['risk_tier']=risk.risk_tier
+                    r['metadata']['advisor_experience']=True
+                    r['context_resolution']={'kind':'scoped_experience','original_question':raw,'effective_question':raw}
+                    r['context_token']=issue_context(data,r)
+                    return JSONResponse(content=r)
+            if not req.mssv and not classified_id:
+                from advisor_typed_fees import route as typed_fee_route
+                typed=typed_fee_route(root,raw,prior)
+                if typed is not None:
+                    r,data=typed;r['question']=raw;r['routing']['risk_tier']=risk.risk_tier
+                    r['context_resolution']={'kind':'typed_public_fee','original_question':raw,'effective_question':raw}
+                    r['context_token']=issue_context(data,r)
+                    return JSONResponse(content=r)
+            if not req.mssv and not classified_id:
+                from advisor_public_acceptance import route as scope_first
+                result=scope_first(root,raw,prior)
+                if result is not None:
+                    r,data=result;r['question']=raw;r['routing']['risk_tier']=risk.risk_tier
+                    r['context_resolution']={'kind':'scope_first_public','original_question':raw,'effective_question':raw}
+                    r['context_token']=issue_context(data,r)
+                    return JSONResponse(content=r)
+            if not req.mssv and not classified_id:
+                from advisor_student_dialogue import route as student_dialogue
+                dialogue=student_dialogue(root,raw,prior)
+                if dialogue is not None:
+                    r,data=dialogue;r['question']=raw;r['routing']['risk_tier']=risk.risk_tier
+                    r['context_resolution']={'kind':'academic_dialogue','original_question':raw,'effective_question':raw}
+                    r['context_token']=issue_context(data,r)
+                    return JSONResponse(content=r)
+                if prior.get('kind')=='public_study_scope':
+                    prior={};synthesis_prior={}
+            if not req.mssv and not classified_id:
+                from advisor_study_basics import route as study_basics
+                basic=study_basics(root,raw,prior)
+                if basic is not None:
+                    r,data=basic;r['question']=raw;r['routing']['risk_tier']=risk.risk_tier
+                    r['context_resolution']={'kind':'academic_study_tools','original_question':raw,'effective_question':raw}
+                    r['context_token']=issue_context(data,r)
+                    return JSONResponse(content=r)
+            if not req.mssv and not classified_id and getattr(s,'_semantic_pilot',False):
+                from advisor_knowledge_use import classify as knowledge_classify,route as early_knowledge
+                if knowledge_classify(raw,synthesis_prior) in ('general','hybrid'):
+                    found=early_knowledge(reference_library,raw,synthesis_prior)
+                    if found is not None:
+                        r,data=found;r['question']=raw;r['routing']['risk_tier']=risk.risk_tier
+                        r['context_resolution']={'kind':'local_knowledge_use','original_question':raw,'effective_question':raw}
+                        r['context_token']=issue_context(data,r)
+                        return JSONResponse(content=r)
             from advisor_continuity import route as continuity_route
             from admission_multiyear import route as admissions_history_route
             from advisor_public_guard import route as public_guard_route
             from advisor_pdf_reference import route as pdf_reference_route
             from advisor_course_reference import route as course_reference_route
-            continued=course_reference_route(root,raw,prior) if not req.mssv and not classified_id and auto and risk.risk_tier!='RED' else None
+            from advisor_interactive_workflows import route as interactive_workflow
+            continued=interactive_workflow(raw,prior,req.mssv,classified_id,s._get_active_roster())
+            if continued is None and not req.mssv and not classified_id and auto and risk.risk_tier!='RED':
+                from advisor_fact_application import route as fact_application
+                try:
+                    from advisor_interactive_scenarios import route as scenarios
+                    continued=scenarios(root,raw,prior)
+                    if continued is None:
+                        if prior.get('kind')=='advisor_graduation_scenario':prior={}
+                        continued=fact_application(root,raw,prior)
+                except (OSError,ValueError,KeyError,TypeError,AttributeError,IndexError):continued=None
+            if continued is None:
+                continued=course_reference_route(root,raw,prior) if not req.mssv and not classified_id and auto and risk.risk_tier!='RED' else None
+            if continued is None and not req.mssv and not classified_id and auto and risk.risk_tier!='RED':
+                from advisor_section_lookup import route as section_lookup
+                continued=section_lookup(root,raw,prior)
+            if continued is None and not req.mssv and not classified_id and auto and risk.risk_tier!='RED':
+                from advisor_quality_gate import public_policy, aliases
+                try:continued=public_policy(root,raw,prior) or aliases(root,raw,prior)
+                except (OSError,ValueError,KeyError,TypeError,AttributeError):continued=None
             if continued is None and not req.mssv and not classified_id and auto and risk.risk_tier!='RED':
                 from advisor_release_counsel import route as release_counsel_route
                 continued=release_counsel_route(root,raw,prior)
@@ -183,9 +399,24 @@ def add_conversation(s, dispatch, request_type, root=None):
             if continued is None:
                 continued=public_guard_route(root,raw,prior) if not req.mssv and not classified_id and auto and risk.risk_tier!='RED' else None
             if continued is None:
-                continued=admissions_history_route(raw,root) if not req.mssv and not classified_id and auto and risk.risk_tier!='RED' else None
+                if not req.mssv and not classified_id and auto and risk.risk_tier!='RED':
+                    effective=raw
+                    if prior.get('kind')=='public_year' and re.search(r'\b(?:diem chuan|diem trung tuyen)\b',norm(prior.get('question',''))):
+                        candidate,_,resolution=resolve(raw,None,prior)
+                        if resolution=='year_followup':effective=candidate
+                        elif re.fullmatch(r'(?:con|the|vay) (?:nganh )?.{1,70} nam (?:ay|do)',norm(raw)):
+                            from advisor_source_precision import programs,PROGRAMS
+                            ps=programs(raw);ys=set(re.findall(r'\b20\d{2}\b',norm(prior['question'])))
+                            if len(ps)==1 and len(ys)==1:
+                                effective=f'Điểm chuẩn {PROGRAMS[next(iter(ps))][0]} năm {next(iter(ys))}'
+                    continued=admissions_history_route(effective,root)
+                    if continued is not None and public_year(effective):
+                        continued=(continued[0],{'kind':'public_year','question':effective})
             if continued is None:
                 continued=continuity_route(raw,prior,req.mssv,classified_id,s._get_active_roster(),root)
+            if continued is None and not req.mssv and not classified_id and auto and risk.risk_tier!='RED':
+                from advisor_document_overview import route as document_overview_route
+                continued=document_overview_route(root,raw,prior)
             if continued is None and not req.mssv and not classified_id and auto and risk.risk_tier!='RED':
                 from advisor_source_precision import route as public_precision_route
                 continued=public_precision_route(root,raw,prior)
@@ -278,6 +509,30 @@ def add_conversation(s, dispatch, request_type, root=None):
                     r['context_resolution']={'kind':'reviewed_public_reference','original_question':raw,'effective_question':raw}
                     r['context_token']=issue_context(data,r)
                     return JSONResponse(content=r)
+                if not req.mssv and not classified_id:
+                    from advisor_curriculum_overview import route as curriculum_overview_route
+                    overview=curriculum_overview_route(root,raw,prior)
+                    if overview is not None:
+                        r,data=overview;r['question']=raw;r['routing']['risk_tier']=risk.risk_tier
+                        r['metadata']['advisor_experience']=True
+                        r['context_resolution']={'kind':'curriculum_catalog','original_question':raw,'effective_question':raw}
+                        r['context_token']=issue_context(data,r)
+                        return JSONResponse(content=r)
+                # Educational knowledge and voluntary advice can use pretrained
+                # knowledge. Existing source-bound/record tools have precedence.
+                if not req.mssv and not classified_id and getattr(s,'_semantic_pilot',False):
+                    from advisor_knowledge_use import route as knowledge_use_route
+                    knowledge=knowledge_use_route(reference_library,raw,synthesis_prior)
+                    if knowledge is not None:
+                        r,data=knowledge;r['question']=raw;r['routing']['risk_tier']=risk.risk_tier
+                        r['metadata']['advisor_experience']=True
+                        r['context_resolution']={'kind':'local_knowledge_use','original_question':raw,'effective_question':raw}
+                        r['context_token']=issue_context(data,r)
+                        return JSONResponse(content=r)
+                # Preserve established source-bound tools above; attempt general
+                # multi-source synthesis before the old single-intent model chain.
+                synthesized=try_synthesis()
+                if synthesized is not None:return JSONResponse(content=synthesized)
                 from advisor_composer import clarify
                 missing=clarify(raw,prior) if not req.mssv and not classified_id else None
                 if missing and reference_library is not None and re.search(r'\b20\d{2}\b|\bqh[- ]?20\d{2}\b|\bk(?:6[7-9]|7[01])\b',norm(raw)):

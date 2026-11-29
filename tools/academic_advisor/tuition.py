@@ -159,3 +159,97 @@ def lookup_units(root,year,cohort,example=False):
     lines+=['Chỉ liệt kê đơn vị của ô có mức ghi trong dòng đối chiếu, không phải lịch thu tiền thực tế. Không tự lấy mức của tân sinh viên khóa khác. Muốn xác định số tiền, cần đối chiếu loại chương trình và đúng dòng áp dụng.']
     if example:lines.append('Nếu cô hỏi năm học khác, cần đối chiếu văn bản năm học đó.')
     return {'answer':'\n'.join(lines),'year':year,'path':rel,'sha256':sha,'normalized_sha256':normalized,'row_count':2,'table_kind':'tuition_units'}
+
+
+PG_SOURCES={2022: ('data/raw/uet/markdown/2022/Dinh_muc_hoc_phi_dao_tao_sau_dai_hoc_2022.md', '52256e967aa1bbb875b8d15766b3dcfdadcbb7473bdde917ab673fe0b4664890'), 2024: ('data/raw/uet/markdown/2024/Dinh_muc_hoc_phi_sau_dai_hoc_2024.md', '6dbcf7c0430833e86a1fa977ec89604db1034c629ccff79e3299e44c238aa640')}
+PG_EXTENSION=('data/raw/uet/markdown/2022/Dinh_muc_hoc_phi_dao_tao_sau_dai_hoc_trong_thoi_gian_keo_dai_2022.md', 'c922b8ca5100ff909459705f07083f6b2d25a5aa96c8ed807c70d4062f60aa93')
+
+def postgraduate_rate(root,question):
+    """Select the published table by level, intake, academic year and billing unit."""
+    from advisor_public_sections import read_source
+    from advisor_source_precision import src
+    n=norm(question)
+    has=lambda pat: bool(re.search(r'\b(?:'+pat+r')\b',n))
+    levels=[k for k,pat in [('master','thac si|cao hoc|hoc vien'),('phd','tien si|nghien cuu sinh|ncs')] if has(pat)]
+    if not levels or not (has('hoc phi|muc thu') or has('hoc lai|cai thien|keo dai') and has('mat bao nhieu|het bao nhieu|dong|so tien|ton bao nhieu')) or has('hoc bong|nuoc ngoai|quoc tich|mien|giam|le phi|hutech|ulis|uit|bach khoa|truong khac|han nop|han dong|nop khi nao'):return None
+    if has('keo dai|qua thoi gian dao tao chuan|qua han dao tao'):
+        if set(re.findall(r'\b20\d{2}\b',n)) not in ({'2022'},{'2022','2023'}):return None
+        rel,pin=PG_EXTENSION;t,h=read_source(root,rel,pin);nn=norm(t)
+        if not all(x in nn for x in ('so tin chi thuc te','50 hoc phi','hoc ky i nam hoc 2022 2023')):return None
+        parts=[]
+        if 'master' in levels:parts.append('Thạc sĩ: số tín chỉ thực tế đăng ký trong kỳ kéo dài nhân với định mức học phí tín chỉ tương ứng.')
+        if 'phd' in levels:parts.append('Tiến sĩ: tính theo niên chế, bằng 50% học phí trong thời gian đào tạo chuẩn của năm học tương ứng.')
+        return (('Không, hai bậc có cách tính khác nhau. ' if len(levels)==2 else '')+'Theo quyết định về học phí kéo dài có hiệu lực từ HK I 2022–2023:\n\n'+'\n'.join('- '+x for x in parts)+'\n\nKhông dùng mức của bậc đào tạo khác.',[src(rel,h)])
+    if len(levels)!=1 or has('so sanh|chenh lech|ca khoa|hai mon|2 mon|nhieu mon|tong ca|tong cong cac mon'):return None
+    level=levels[0]
+    pairs=re.findall(r'\b(20\d{2})\s*[-–—/]\s*(20\d{2})\b',question)
+    cy=set(map(int,re.findall(r'\b(?:qh|khoa(?: tuyen sinh)?|tuyen(?: sinh)? nam) (20\d{2})\b',n)))
+    if len(pairs)!=1 or len(cy)!=1:return None
+    y,z=map(int,pairs[0]);c=next(iter(cy))
+    if z!=y+1 or c>y or not 2018<=c<=2026 or y not in {*PG_SOURCES,2025,2026}:return None
+    # Reject other explicit years, including a different intake/period.
+    if set(map(int,re.findall(r'\b20\d{2}\b',n)))-{y,z,c}:return None
+    if y in (2025,2026):
+        # Do not turn a monthly amount into an annual rate or infer the cross-referenced decision.
+        tables,rel,h,canonical=read_table(root,y)
+        from advisor_evidence import fresh_ledger
+        if any(v.get('content_sha256') in (h,canonical) or rel in (v.get('source_path'),v.get('content_path')) for v in fresh_ledger(root)):return None
+        selected=select_row(tables,y,c,level,None)
+        if not selected:return None
+        header,row=selected
+        if len(header)!=5 or len(row)!=5:return None
+        repeat=has('hoc lai|cai thien|tu chon')
+        if has('mot nam|1 nam|moi nam|theo nam|hang nam|ca nam'):return None
+        ix=4 if repeat else 3 if has('tin chi|tc') else 2 if has('mot thang|1 thang|moi thang|theo thang|hang thang') else None
+        if ix is None:return None
+        unit='tháng' if ix==2 else 'tín chỉ'
+        if (ix==2 and 'dong thang' not in norm(header[ix])) or (ix!=2 and 'dong tin chi' not in norm(header[ix])):return None
+        if not re.fullmatch(r'\d{1,3}(?:\.\d{3})+',row[ix]):return None
+        text=f'{"Thạc sĩ" if level=="master" else "Tiến sĩ"}, khóa tuyển sinh {c}, năm học {y}–{z}: **{row[ix]} đồng/{unit}** ({"học lại, cải thiện, tự chọn tự do" if repeat else "học lần đầu"}).'
+        counts=re.findall(r'\b(\d{1,2}) (?:tin chi|tc)\b',n)
+        if ix==4 and len(counts)==1 and 1<=int(counts[0])<=30:
+            amount=f'{int(row[ix].replace(chr(46),""))*int(counts[0]):,}'.replace(',', '.')
+            text+=f' Với {counts[0]} tín chỉ: **{amount} đồng**.'
+        if y==2026 and c>=2025:text+=' Bảng ghi chú còn áp dụng QĐ 248/QĐ-ĐHCN ngày 10/02/2025; cần đối chiếu văn bản đó trước khi xác nhận số phải nộp.'
+        return text+' Đây là định mức, không phải xác nhận số tiền thực tế phải nộp.',[src(rel,h)]
+    rel,pin=PG_SOURCES[y]
+    from advisor_evidence import fresh_ledger
+    holds=[v for v in fresh_ledger(root) if v.get('content_sha256')==pin]
+    if holds:
+        # Do not read held rates or present them as a current or historical legal conclusion.
+        return ('Bảng định mức học phí sau đại học năm học '+f'{y}–{z}'+' đang được giữ lại để rà soát quan hệ với văn bản điều chỉnh. Mình chưa thể xác nhận mức thu đúng thời điểm bạn hỏi. Cần đối chiếu quyết định gốc và văn bản điều chỉnh.',[])
+    t,h=read_source(root,rel,pin)
+    plain=[clean(x) for x in t.splitlines()];section=None;header=None;values={}
+    for line in plain:
+        nn=norm(line)
+        if re.match(r'^(?:1|dieu 1) dinh muc hoc phi dao tao thac si',nn):section='master';header=None
+        elif re.match(r'^(?:2|dieu 2) dinh muc hoc phi dao tao tien si',nn):section='phd';header=None
+        if section!=level or not line.startswith('|'):continue
+        cells=[clean(x) for x in line.strip('|').split('|')]
+        if norm(cells[0])=='stt':header=cells;continue
+        if not header or len(cells)!=len(header) or not cells[0].isdigit():continue
+        if y==2022:
+            cols=[i for i,x in enumerate(header) if str(c) in x]
+            if len(cols)!=1:continue
+            unit=norm(cells[1]);key='month' if unit=='1 thang' else 'year' if unit.startswith('1 nam hoc') else 'credit' if unit=='1 tin chi' else None
+            if key:values[key]=cells[cols[0]]
+        else:
+            scope=norm(cells[1]);years=set(map(int,re.findall(r'20\d{2}',scope)))
+            if c in years or ('tro ve truoc' in scope and years and c<=min(years)):
+                if values:raise ValueError('ambiguous postgraduate tuition rows')
+                if 'dong nam' not in norm(header[2]) and 'dong 1 nam' not in norm(header[2]):raise ValueError('annual header')
+                if 'tin chi' not in norm(header[3]):raise ValueError('credit header')
+                values={'year':cells[2],'credit':cells[3]}
+    if not values or any(not re.fullmatch(r'\d{1,3}(?:\.\d{3})+',v) for v in values.values()):return None
+    unit='credit' if has('tin chi|tc|hoc lai|cai thien|tu chon') else 'month' if has('mot thang|1 thang|theo thang|moi thang') else 'year' if has('mot nam|1 nam|moi nam|theo nam|hoc lan dau|hang nam') else None
+    if unit not in values:return None
+    if y==2024 and unit=='credit' and not has('hoc lai|cai thien|tu chon'):return None
+    fmt=lambda v:f'{v:,}'.replace(',','.')
+    label='Thạc sĩ' if level=='master' else 'Tiến sĩ';u={'credit':'tín chỉ','year':'năm','month':'tháng'}[unit]
+    text=f'{label}, khóa tuyển sinh {c}, năm học {y}–{z}: **{values[unit]} đồng/{u}**.'
+    if y==2022 and unit=='year':text+=' Một năm học tính 10 tháng.'
+    if y==2024:text+=' Mức học lần đầu theo năm; học lại, cải thiện và tự chọn tự do theo tín chỉ.'
+    counts=re.findall(r'\b(\d{1,2}) (?:tin chi|tc)\b',n)
+    if unit=='credit' and len(counts)==1 and has('hoc lai|cai thien|tu chon|tong|mat bao nhieu') and 1<=int(counts[0])<=30:
+        amount=int(values[unit].replace('.',''))*int(counts[0]);text+=f' Với {counts[0]} tín chỉ: **{fmt(amount)} đồng**.'
+    return text+' Áp dụng trong thời hạn đào tạo chuẩn, theo định mức đối với người học Việt Nam; không phải xác nhận khoản phải nộp cá nhân.',[src(rel,h)]
