@@ -54,7 +54,7 @@ def policy_topics(q):
     n=norm(q); topics=set()
     if contains(n,'tot nghiep|ra truong|(?:xet |cong nhan )?cap bang dai hoc|ha bang|ha hang|giam hang bang|giam hang|bang (?:loai )?(?:gioi|xuat sac|kha|trung binh)'):topics.add('graduation')
     if contains(n,'rut (?:bot )?(?:mon|hoc phan)|bo (?:bot )?(?:mot |1 )?(?:mon|hoc phan)|huy (?:mon|hoc phan)'):topics.add('withdrawal')
-    if contains(n,'bao luu ket qua|xin bao luu|nghi hoc tam thoi|tam dung (?:viec )?hoc|tam nghi hoc'):topics.add('leave')
+    if contains(n,'bao luu ket qua|xin bao luu|nghi hoc tam thoi|tam dung (?:viec )?hoc|tam nghi hoc|nghi hoc (?:mot|1|hai|2) hoc ky'):topics.add('leave')
     if contains(n,'canh bao hoc vu|canh bao hoc tap|canh bao ket qua hoc tap|canh bao.*nhac nho|nhac nho.*canh bao|buoc thoi hoc'):topics.add('warning')
     if contains(n,'hoc lai|hoc cai thien|cai thien diem|thi lai|(?:mon|hoc phan).*?(?:nhan|diem|bi) f'):topics.add('retake')
     if contains(n,'hoc vuot|gioi han tin chi|khoi luong (?:hoc (?:duoc )?)?dang ky|dang ky(?: hoc)? (?:toi da|toi thieu)|dang ky bao nhieu (?:tc|tin chi)'):topics.add('load')
@@ -90,6 +90,10 @@ def public_policy(root,q,prior):
         r=source_response('Dạ cô, '+scope+':\n\n'+text+'\n\nCần đối chiếu quy chế và thông báo UET áp dụng đúng khóa; không phải quyết định học vụ cá nhân.',tag,c)
         r['metadata']['advisor_intent']=tag
         return r,{}
+    if not topics and contains(n,'tu chon tu do|tu chon co dieu kien') and contains(n,'dang ky|tinh vao cpa|tinh vao gpa|diem trung binh'):
+        c=get(root,21,2)
+        if c and contains(norm(c['answer']),'tu chon tu do') and 'khong tinh vao diem trung binh chung hoc ky' in norm(c['answer']):
+            return out(c['answer'],c,'elective_registration_reference')
     # Known compound intents: treat the narrower task as the primary one only
     # if the secondary topic is its consequence, not an independent question.
     if 'withdrawal' in topics and topics <= {'withdrawal','tuition'} and not contains(n,'so sanh|phan biet|hoc phi hoc lai|bao nhieu tien'):
@@ -153,6 +157,8 @@ def public_policy(root,q,prior):
             c=dict(cs[0]);c['articles']=[a for s in cs for a in s['articles']];c['answer']='\n\n'.join(s['answer'] for s in cs)
             if contains(n,'tu chon') and contains(n,'nhan f|diem f|bi f') and contains(n,'thay|doi|chon mon khac'):
                 return out('Có. Với học phần tự chọn có điều kiện bị F, sinh viên có thể học lại hoặc chọn học phần khác cùng khối kiến thức để thay thế (khoản 4 Điều 21). Không áp dụng cách thay thế này cho học phần bắt buộc.',c,'retake_general')
+            if contains(n,'cai thien') and contains(n,'giu|thap hon|diem cu|diem moi|xuong'):
+                return out('Không mặc định giữ điểm cao hơn. Khoản 5 Điều 21 quy định điểm cũ bị hủy khi đăng ký cải thiện được chấp nhận và thay bằng điểm cải thiện. Điều khoản này cũng nêu trường hợp môn đạt D hoặc D+; không tự suy ra mọi điểm B/C đều được đăng ký cải thiện.',c,'retake_replacement')
             return out('**Học lại:** môn bắt buộc bị F phải học lại; môn tự chọn có điều kiện bị F có thể học lại hoặc chọn môn khác cùng khối kiến thức để thay thế.\n\n**Học cải thiện:** môn đạt D hoặc D+ có thể học lại (hoặc đổi môn tự chọn có điều kiện). Điểm cũ bị hủy khi đăng ký cải thiện được chấp nhận và thay bằng điểm cải thiện. Căn cứ khoản 4 và 5 Điều 21.',c,'retake_general')
     if topics=={'warning','graduation'} and contains(n,'phan biet|so sanh|khac nhau') and contains(n,'canh bao'):
         cs=[get(root,44,1),get(root,47,5),get(root,47,7)]
@@ -323,12 +329,14 @@ def combined_public(root,q,prior):
     if year in (2022,2024,2025) and contains(n,'ke hoach nam hoc|ke hoach hoc tap|lich hoc tap') and contains(n,'moc|tong quan|cac ky|thoi gian') and not contains(n,'dang ky|thi|nghi le|tuan|chuyen mon|ngay hoc|hoc phan'):
         if cy and cy>year:return None
         from calendar_source import inspect_uploaded_calendar,SEM
+        requested=[sem for sem,pattern in SEM.items() if re.search(pattern,n)]
+        # A named semester must not turn into an unrequested full-year overview.
         rows=[]
-        for sem in SEM:
+        for sem in (requested if len(requested)==1 and not contains(n,'cac ky|tat ca|ca nam|toan bo') else SEM):
             got=inspect_uploaded_calendar(root,f'{year}-{year+1}',sem)
             if got.get('status')!='READY' or len(got['hits'])!=1:return None
             rows+=got['hits']
-        return public_result(f'các khoảng học kỳ trong kế hoạch năm học {year}–{year+1}:\n\n'+'\n'.join('- '+r['excerpt'] for r in rows)+'\n\nChỉ xác nhận khoảng học kỳ đã được đối chiếu; chưa đủ căn cứ xác định lịch chuyên môn hoặc mốc đăng ký riêng '+(f'của khóa QH-{cy}.' if cy else 'của từng khóa.'),list({r['source_path']:src(r['source_path'],r['sha256']) for r in rows}.values()),'calendar_interval_overview')
+        return public_result(f'{"Khoảng thời gian học kỳ" if len(rows)==1 else "Các khoảng học kỳ"} trong kế hoạch năm học {year}–{year+1}:\n\n'+'\n'.join('- '+r['excerpt'] for r in rows)+'\n\nChỉ xác nhận khoảng học kỳ đã được đối chiếu; chưa đủ căn cứ xác định lịch chuyên môn hoặc mốc đăng ký riêng '+(f'của khóa QH-{cy}.' if cy else 'của từng khóa.'),list({r['source_path']:src(r['source_path'],r['sha256']) for r in rows}.values()),'calendar_interval_overview')
     if year==2023 and cy is None and contains(n,'lich|ke hoach|moc') and contains(n,'dang ky hoc phan|dang ky mon|dang ky hoc') and not contains(n,'tuyen sinh|nguyen vong|nhap hoc|thi|hoc bong'):
         rel='data/raw/uet/markdown/2023/Ke_hoach_hoc_tap_2023.md';t,sha=read_source(root,rel,'713492f4455a13a41344970765e3b9d5df6b968b',git=True)
         rows=[]

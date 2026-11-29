@@ -73,6 +73,7 @@ def fee(q,n,old,roster,root):
 def load(q,n,old,root):
     prev=old.get('topic')=='load'
     if not ((LOAD.search(n) and REGISTER.search(n)) or (prev and LOAD.search(n))):return None
+    if re.search(r'\b(?:tu chon tu do|tu chon co dieu kien|don vi dao tao khac|tinh vao cpa|tinh vao gpa)\b',n) and not re.search(r'\b(?:gioi han|toi da|khoi luong|han che|gpa (?:hoc )?ky)\b',n):return None
     if re.search(r'\b(?:hai ctdt|hai chuong trinh|chuong trinh thu hai|nganh thu hai|hoc cung luc|hoc dong thoi|gpa chung cac hoc phan)\b',n):return None
     if any(x!='3626' for x in re.findall(r'\b(?:qd|quyet dinh)\s*(\d{3,6})\b',n)):return None
     if FOREIGN.search(n) or re.search(r'\b(?:danh sach|ca lop|toan lop|hoc phi|hoc bong|ha hang|so sanh quy che|ky phu|ky he|hoc he|\d{8})\b',n):return None

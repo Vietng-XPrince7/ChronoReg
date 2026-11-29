@@ -5,6 +5,7 @@ RENDER=r'''
       return escapeHtml(value).replace(/&lt;br\s*\/?&gt;/gi,'<br>')
         .replace(/&lt;\/?mark&gt;/gi,'')
         .replace(/\*\*([^*\n]+)\*\*/g,'<strong>$1</strong>')
+        .replace(/(^|[\s(])_([^_\n<>]+)_(?=[\s.,;:)]|$)/g,'$1<em>$2</em>')
         .replace(/`([^`\n]+)`/g,'<code>$1</code>');
     }
     function renderAdvisorMarkdown(value) {
@@ -35,6 +36,11 @@ RENDER=r'''
       let label='',url='';
       if (m.source_path && ['SOURCE_TABLE','SOURCE_CLAUSE','ADVISOR_EVIDENCE'].includes(m.engine_mode)) {
         label=['SOURCE_CLAUSE','ADVISOR_EVIDENCE'].includes(m.engine_mode)?(m.doc_title||'Điều khoản đối chiếu'):(m.effective_year?'Bảng nguồn năm '+m.effective_year:'Bảng nguồn đối chiếu');
+        // Public evidence without an instrument title: display the actual source filename, not a generic clause label.
+        if(!m.doc_title && typeof m.source_path==='string' && /^(?:data\/raw\/uet\/|data\/advisor_sources\/|tools\/academic_advisor\/supplement_)/.test(m.source_path)) {
+          const filename=m.source_path.split('/').pop();
+          if(filename) label=(m.engine_mode==='SOURCE_TABLE'?'Bảng nguồn: ':'Tài liệu: ')+filename;
+        }
         if(typeof m.source_url==='string'&&/^https?:\/\//i.test(m.source_url))url=m.source_url;
       } else if (Array.isArray(m.workflow_tools)&&m.workflow_tools.some(x=>['screening','student_signals','course_history','scope_check','credit_scenarios'].includes(x))) {
         label=m.roster_provenance === 'sample_roster' ? 'Hồ sơ mẫu và công cụ học vụ' : 'Hồ sơ đang mở và công cụ học vụ';

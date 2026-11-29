@@ -39,7 +39,8 @@ def infer(question,allowed,required):
     prompt='Lập kế hoạch công cụ cho cố vấn học tập. Không trả lời, không tạo dữ kiện. Chỉ chọn bước phù hợp, giữ đủ bước bắt buộc, profile trước các bước tư vấn, draft cuối. Không tự thêm lời mời nếu không được yêu cầu. Danh mục: '+json.dumps({k:TOOLS[k] for k in allowed},ensure_ascii=False)+'. Bắt buộc: '+', '.join(required)
     body={'model':MODEL,'messages':[{'role':'system','content':prompt},{'role':'user','content':re.sub(r'\b\d{8}\b','[MSSV]',question)}],'format':schema,'stream':False,'think':False,'options':{'temperature':0,'num_predict':80,'num_ctx':2048,'num_gpu':0}}
     req=urllib.request.Request('http://127.0.0.1:11434/api/chat',data=json.dumps(body,ensure_ascii=False).encode(),headers={'Content-Type':'application/json'})
-    with urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect()).open(req,timeout=45) as r:d=json.load(r)
+    from advisor_interactive_budget import limit_timeout
+    with urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect()).open(req,timeout=limit_timeout(45)) as r:d=json.load(r)
     if d.get('done_reason')=='length':raise ValueError('truncated plan')
     return json.loads(d['message']['content'])
 

@@ -48,7 +48,8 @@ def infer(question):
     # Local-only request. No roster, prior raw answer or student identifier.
     body={'model':MODEL,'messages':[{'role':'system','content':'Chỉ chọn loại đánh giá kế hoạch đã có; không trả lời hay lập kế hoạch mới. '+json.dumps(VIEWS,ensure_ascii=False)},{'role':'user','content':question}],'format':schema,'stream':False,'think':False,'options':{'temperature':0,'num_predict':48,'num_ctx':1024,'num_gpu':0}}
     req=urllib.request.Request('http://127.0.0.1:11434/api/chat',data=json.dumps(body,ensure_ascii=False).encode(),headers={'Content-Type':'application/json'})
-    with urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect()).open(req,timeout=30) as r:d=json.load(r)
+    from advisor_interactive_budget import limit_timeout
+    with urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect()).open(req,timeout=limit_timeout(30)) as r:d=json.load(r)
     if d.get('done_reason')!='stop':raise ValueError('incomplete review plan')
     return checked(json.loads(d['message']['content']))
 

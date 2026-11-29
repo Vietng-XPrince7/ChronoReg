@@ -6,7 +6,7 @@ from quality import norm, clean
 PROGRAMS={
  'cntt':('cong nghe thong tin','cntt'), 'khmt':('khoa hoc may tinh','khmt'),
  'httt':('he thong thong tin','httt'), 'ktmt':('ky thuat may tinh','ktmt'),
- 'ktrb':('ky thuat robot','ktrb'), 'ktvt':('ky thuat dien tu vien thong','cong nghe ky thuat dien tu vien thong','ktvt'),
+ 'ktrb':('ky thuat robot','nganh robot','ktrb'), 'ktvt':('ky thuat dien tu vien thong','cong nghe ky thuat dien tu vien thong','ky thuat vien thong','ktvt'),
  'mmtttdl':('mang may tinh va truyen thong du lieu','mmtttdl','mmtthdl'),
  'agricultural-technology':('cong nghe nong nghiep','cnnn'), 'artificial-intelligence':('tri tue nhan tao','ttnt'),
  'biotechnology':('cong nghe sinh hoc','cong nghe ky thuat sinh hoc'), 'civil-engineering':('cong nghe ky thuat xay dung','ky thuat xay dung'),
@@ -101,8 +101,10 @@ def route(root,q,prior):
             results=[inspect_uploaded_calendar(root,f'{y}-{y+1}',s) for s in sems]
             if any(v['status']!='READY' for v in results):return None
             rows=[v['hits'][0] for v in results]
-            text=f'theo kế hoạch học tập năm học {y}–{y+1}:\n\n'+'\n'.join('- '+x['excerpt'] for x in rows)+'\n\nĐây là khoảng thời gian học kỳ theo kế hoạch nguồn, không phải lịch học chuyên môn từng khóa. '+str(rows[0].get('qualification',''))
-            return public_result(text,[src(x['source_path'],x['sha256']) for x in rows],'calendar_interval')
+            text=f'theo kế hoạch học tập năm học {y}–{y+1}:\n\n'+'\n'.join('- '+x['excerpt'] for x in rows)+'\n\nĐây là khoảng thời gian học kỳ theo kế hoạch nguồn, không phải lịch học chuyên môn từng khóa. Chưa xác nhận thay đổi sau công bố.'
+            r,ctx=public_result(text,[dict(src(x['source_path'],x['sha256']),source_url=x.get('source_url')) for x in rows],'calendar_interval')
+            r['metadata']['source_qualification']=str(rows[0].get('qualification',''))
+            return r,ctx
         if f=='tuition' and y==2023 and re.search(r'\b(?:ke hoach thu|lich thu) hoc phi\b',n):
             rel='data/raw/uet/markdown/2023/Ke_hoach_thu_hoc_phi_2023.md';t,sha=document(root,rel)
             m=re.search(r'(?im)^#{1,6}[^\n]*Dự kiến lịch thu học phí[^\n]*\n(.*?)(?=^#{1,6}\s|\Z)',t,re.S|re.M)

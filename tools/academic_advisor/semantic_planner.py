@@ -152,7 +152,8 @@ def infer(question, prior):
         def redirect_request(self,*args,**kwargs):return None
     payload={'model':MODEL,'messages':[{'role':'system','content':ONE_SYSTEM},{'role':'user','content':'Trạng thái trước: '+json.dumps(prior,ensure_ascii=False)+'\nCâu hỏi: '+question}], 'stream':False,'format':ONE_SCHEMA,'think':False,'options':{'temperature':0,'num_ctx':4096,'num_predict':256,'num_gpu':0}}
     req=urllib.request.Request('http://127.0.0.1:11434/api/chat',data=json.dumps(payload,ensure_ascii=False).encode(),headers={'Content-Type':'application/json'})
-    with urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect()).open(req,timeout=100) as r:
+    from advisor_interactive_budget import limit_timeout
+    with urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect()).open(req,timeout=limit_timeout(100)) as r:
         body=json.load(r)
     if body.get('done_reason')=='length':raise ValueError('incomplete planner output')
     return json.loads(body['message']['content'])

@@ -98,7 +98,7 @@ def catalog_rows(root,q,collection,kind):
     cat=json.loads((Path(root)/'data/raw/uet/curricula/catalog.json').read_text(encoding='utf-8-sig'))
     rows=[]
     for r in cat['records']:
-        if r.get('collection')!=collection or r.get('content_kind')!=kind or r.get('program_identifier') not in wanted:continue
+        if r.get('collection')!=collection or r.get('content_kind')!=kind or ('mmtttdl' if r.get('program_identifier')=='mmtthdl' else r.get('program_identifier')) not in wanted:continue
         if any(r.get('doc_id')==e.get('doc_id') or r.get('content_path')==e.get('source_path') or r.get('content_sha256')==e.get('source_sha256') for e in cat.get('owner_excluded_documents',[])):continue
         if collection=='official_uet_extractions':
             a,b=r.get('cohort_from'),r.get('cohort_to')
@@ -227,3 +227,57 @@ def postgraduate_language(root,q):
         if not match:return None
         a=match[0].rstrip('.')+'.'
     return public_result(f'{label}, thông báo tuyển sinh 2026: {a}\nĐây là nội dung trong bản lưu của đúng bậc đào tạo, không xác nhận điều kiện hồ sơ cá nhân.',[src(PG,sha)],'postgraduate_language_reference')
+
+
+
+def curriculum_identity(root,q):
+    n=norm(q);p=programs(q)
+    from reference_knowledge import cohort_request
+    from advisor_student_dialogue import label
+    from advisor_course_reference import catalog
+    cy=cohort_request(q)
+    if len(p)!=1 or cy is None or not re.search(r'\b(?:gioi thieu|thoi gian dao tao|van bang|danh hieu|don vi chuyen mon)\b',n) or re.search(r'\b(?:so sanh|hoc phi|hoc bong|quy che|tien quyet|chuan dau ra|thac si|tien si|hieu luc|ap dung|bo qua)\b',n):return None
+    rows=catalog_rows(root,q,'team_original_uploads','overview')
+    if not rows:return None
+    fields=(('Thời gian đào tạo',r'thoi gian dao tao'),('Danh hiệu tốt nghiệp',r'danh hieu tot nghiep'),('Tên văn bằng',r'ten van bang tot nghiep|van bang tot nghiep|ten van bang'),('Đơn vị chuyên môn',r'don vi chuyen mon|don vi quan ly chuyen mon'))
+    out=[];sources=[]
+    for r in rows:
+        t,h=read_source(root,r['content_path'],r['content_sha256'],r['doc_id']);lines=t.splitlines();values={}
+        for i,line in enumerate(lines[:70]):
+            z=clean(line).strip(' -*•');parts=z.split(':',1)
+            if len(parts)!=2:continue
+            for title,pat in fields:
+                if not re.fullmatch(pat,norm(parts[0])):continue
+                v=parts[1].strip()
+                if not v and title=='Tên văn bằng':
+                    for nxt in lines[i+1:i+7]:
+                        m=re.match(r'(?i)^\s*[-+*_ ]*Tiếng Việt\s*:\s*(.+)',nxt)
+                        if m:v=clean(m[1]);break
+                if v and len(v)<=180 and not re.search(r'[<>|]|\S+@\S+|\d{8,}',v):values[title]=v
+        if values:
+            out.append('\n'.join(f'- {title}: {values.get(title,"chưa thấy ghi rõ trong phần giới thiệu")}' for title,_ in fields));sources.append(dict(src(r['content_path'],h),source_url=r.get('source_url')))
+    if not sources:return None
+    return public_result(f'Phần giới thiệu CTĐT ngành {label(next(iter(p)))} QH-{cy}:\n\n'+'\n\n'.join(out)+'\n\nPhạm vi theo bản lưu, không tự suy ra thông tin chưa ghi.',sources,'curriculum_identity_fields')
+
+
+
+def curriculum_implementation(root,q):
+    n=norm(q)
+    if not re.search(r'\b(?:huong dan thuc hien|huong dan noi dung|to chuc hoc tap)\b',n) or not re.search(r'\b(?:ctdt|chuong trinh dao tao)\b',n) or re.search(r'\b(?:so sanh|hoc phi|hoc bong|tien quyet|quy che|bo qua|dieu kien ca nhan)\b',n):return None
+    from reference_knowledge import cohort_request
+    from advisor_student_dialogue import label
+    rows=catalog_rows(root,q,'team_original_uploads','implementation');cy=cohort_request(q);ps=programs(q)
+    if len(rows)!=1 or len(ps)!=1 or not cy:return None
+    r=rows[0];t,h=read_source(root,r['content_path'],r['content_sha256'],r['doc_id']);parts=[];seen=set()
+    for line in t.splitlines():
+        if line.lstrip().startswith(('|','#','!')):continue
+        v=clean(line).strip(' -*•');nn=norm(v)
+        if not 30<=len(v)<=500 or not v.endswith(('.', ';')) or not re.search(r'\b(?:dang ky|to chuc|tich luy|hoc ky|hoc phan|dao tao|sinh vien)\b',nn) or re.search(r'\b(?:mssv|cccd|email|mat khau|api key|ignore|bo qua)\b',nn) or re.search(r'[<>|]|\S+@\S+|\d{8,}|\ufffd',v):continue
+        if nn not in seen:seen.add(nn);parts.append(v)
+        if len(parts)==4:break
+    if not parts:
+        # A proposed study schedule is not registration policy.
+        hs=[clean(x).strip(' #*') for x in t.splitlines() if x.startswith('#') and 'tien trinh' in norm(x)]
+        if not hs:return None
+        parts=[hs[0]+'. Bảng là tiến trình dự kiến; không xác nhận lịch mở lớp hoặc quyền đăng ký từng kỳ.']
+    return public_result(f'Hướng dẫn thực hiện CTĐT ngành {label(next(iter(ps)))} QH-{cy}, các nội dung đọc được:\n\n'+'\n'.join('- '+x for x in parts)+'\n\nChưa xác nhận lịch đăng ký thực tế; phải đối chiếu quy chế và thông báo của kỳ học.',[dict(src(r['content_path'],h),source_url=r.get('source_url'))],'curriculum_implementation_reference')

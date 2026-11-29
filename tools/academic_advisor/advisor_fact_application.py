@@ -39,6 +39,19 @@ def route(root,q,prior):
     slots=numeric_slots(q)
     instruments=re.findall(r'\b(?:qd|quyet dinh) (\d+)\b',n)
     if scope and all(x=='3626' for x in instruments):
+        # A study-load recommendation is not a personal eligibility decision.
+        # Only derive the constraint from the verified edition, not the model.
+        if (contains(n,'nen|goi y|tu van|lap ke hoach') and contains(n,'dang ky|khoi luong')
+            and contains(n,'ky chinh|ki chinh') and contains(n,'gpa (?:hoc )?ky|diem trung binh (?:chung )?hoc ky')
+            and not contains(n,'ky phu|ki phu|ky he|ki he|hoc bong|tot nghiep|so sanh|rut hoc phan|xin phe duyet|xac nhan|hoc phi|khong duoi|khong thap hon|khong bi|canh cao ky luat')):
+            low=slots.get('gpa') is not None and slots['gpa']<2
+            if 'gpa' not in slots:
+                raw=unicodedata.normalize('NFKD',q.lower().replace('đ','d'));raw=''.join(c for c in raw if not unicodedata.combining(c))
+                low=bool(re.search(r'\b(?:gpa (?:hoc )?ky(?: truoc| nay)?|diem trung binh (?:chung )?hoc ky(?: truoc| nay)?) (?:duoi|thap hon|nho hon) 2(?:[.,]0{1,2})?(?![\d.,])',raw))
+            if low:
+                cs=[get(root,21,1),get(root,23,1)]
+                if all(cs) and all(v in norm(cs[0]['answer']) for v in ('2 3','3 2','hoc ky cuoi','tu chon tu do','cai thien diem','giao duc the chat','quoc phong','ky nang bo tro')) and all(v in norm(cs[1]['answer']) for v in ('hoc ky duoi 2 00','18 tin chi','chua thuoc dien bi buoc thoi hoc')):
+                    return out('**Giới hạn theo quy chế:** Nếu GPA học kỳ trước dưới 2,00 và chưa thuộc diện buộc thôi học, kỳ chính được đăng ký không quá 18 tín chỉ (Điều 23 khoản 1c). GPA kỳ khác CPA tích lũy. Điều 21 khoản 1 còn quy định tải thông thường từ 2/3 đến 3/2 tải chuẩn bình quân, với phạm vi loại trừ ghi trong khoản này (GDTC, GDQP-AN, kỹ năng bổ trợ, cải thiện điểm, tự chọn tự do) và lưu ý kỳ cuối. Muốn đăng ký dưới mức tối thiểu phải được đơn vị đào tạo đồng ý.\n\n**Gợi ý của cố vấn:** Không cố đăng ký đủ 18 chỉ vì đó là trần. Kiểm tra tình trạng học vụ, tải chuẩn, môn bắt buộc còn thiếu và quan hệ tiên quyết; ưu tiên những môn cần để học tiếp. Cân đối số môn khó với thời gian tự học, đặt lịch ôn và tự kiểm tra hằng tuần. Hãy cho biết ngành, khóa, các môn còn nợ và tải chuẩn của kỳ để cùng tính một phương án phù hợp.',cs,'study_load_guidance')
         # A disciplinary ground is independent of the retake-credit ground.
         if 'cpa' in slots and contains(n,'tot nghiep|bang gioi|bang xuat sac|hang gioi|hang xuat sac|hang tot nghiep') and contains(n,'bi canh cao ky luat|bi ky luat (?:tu muc )?canh cao|bi canh cao|ky luat canh cao') and not contains(n,'khong bi|chua bi|neu khong|gia dinh khong|duoc xoa|hoc lai|thi lai|bao luu|hoc bong'):
             cs=[get(root,47,5),get(root,47,7)]

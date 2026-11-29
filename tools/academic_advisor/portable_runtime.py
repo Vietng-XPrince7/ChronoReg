@@ -2,7 +2,7 @@
 Public-document Gemini is explicitly opt-in; student analysis stays on-device.
 Pure LoRA is NOT available in this profile. No benchmark cache as inference.
 """
-import argparse, json, os, re, sys
+import argparse, hashlib, json, os, re, sys
 from pathlib import Path
 from types import SimpleNamespace
 import run_live
@@ -67,14 +67,16 @@ def product_copy(data):
         ):
             answer=answer.replace(old,new)
         data['answer']=answer
+    if m.get('advisor_intent') in ('research_starter_guidance','curriculum_discovery_guidance','hypothetical_cpa') and isinstance(data.get('answer'),str):
+        data['answer']=re.sub(r'(?m)^Cô có thể ', 'Bạn có thể ',data['answer'])
     if m.get('source_label')=='Hồ sơ demo + quy tắc tư vấn (không phải LoRA thuần)':
         m['source_label']='Hồ sơ đang mở và công cụ học vụ'
     return data
 
-def fix_response(data,profile):
+def fix_response(data,profile,*,public_voice=False):
     if not isinstance(data,dict):return data
     for v in data.values():
-        if isinstance(v,dict):fix_response(v,profile)
+        if isinstance(v,dict):fix_response(v,profile,public_voice=public_voice)
     r=data.get('routing') or {};m=data.get('metadata')
     if isinstance(m,dict):
         if m.get('engine_mode')=='GEMINI_KNOWLEDGE_ACCESS':
@@ -89,18 +91,40 @@ def fix_response(data,profile):
                 m.update(model_name=MODEL,inference_source='local_slm_priority' if priority else 'local_slm_advisor',source_label=(m.get('source_label') or '')+(' | SLM chọn ưu tiên' if priority else ' | SLM tư vấn'))
             if isinstance(data.get('answer'),str):
                 from slm_advisor import voice
-                data['answer']=voice(data['answer'])
-        if r.get('actual_engine_used')=='meta_greeting' and m.get('source_type')=='meta_greeting':
+                # Do not apply the staff-facing voice to student/public study tools.
+                student_intents={'hypothetical_cpa','research_starter_guidance','curriculum_discovery_guidance','local_knowledge_advice','local_knowledge_unavailable'}
+                if not public_voice and m.get('advisor_intent') not in student_intents:
+                    data['answer']=voice(data['answer'])
+        if not public_voice and r.get('actual_engine_used')=='meta_greeting' and m.get('source_type')=='meta_greeting':
             data['answer']='Xin chào cô! ChronoReg Academic Advisor có thể tra cứu quy chế, phân tích hồ sơ demo, tạo lộ trình và mô phỏng GPA tích lũy. Bản portable không chạy LoRA thuần. '+('Gemini hỗ trợ diễn đạt câu hỏi tài liệu công khai; không nhập thông tin cá nhân vào câu hỏi gửi cloud.' if profile=='gemini-public' else 'Chế độ không model dùng dữ liệu và công cụ cục bộ, không sinh lời tư vấn tự do.')
         if profile=='local-slm' and r.get('risk_tier')!='RED' and 'Knowledge Access' in str(r.get('routing_reason','')): r['routing_reason']='Trợ lý SLM + nguồn và công cụ học vụ.'
         elif 'Knowledge Access' in str(r.get('routing_reason','')) or 'Chế độ sản phẩm' in str(r.get('routing_reason','')):
             r['routing_reason']='Chế độ portable: ưu tiên nguồn và công cụ tư vấn; '+('Gemini chỉ dành cho tài liệu công khai.' if profile=='gemini-public' else 'không có LLM cục bộ.')
-    if profile=='local-slm' and r.get('actual_engine_used')=='meta_greeting' and isinstance(m,dict) and m.get('source_type')=='meta_greeting':data['answer']='Em chào cô! Em có thể hỗ trợ cô tra cứu quy chế, phân tích hồ sơ và lập lộ trình học tập. Cô muốn xem vấn đề nào trước?'
+    if not public_voice and profile=='local-slm' and r.get('actual_engine_used')=='meta_greeting' and isinstance(m,dict) and m.get('source_type')=='meta_greeting':data['answer']='Em chào cô! Em có thể hỗ trợ cô tra cứu quy chế, phân tích hồ sơ và lập lộ trình học tập. Cô muốn xem vấn đề nào trước?'
     return data
+
+def release_identity():
+    """One build identity for every deployment profile; not a model version."""
+    try:
+        raw=Path(__file__).with_name('release_manifest.json').read_bytes()
+        m=json.loads(raw)
+        return {'advisor_release':m.get('advisor_release'),'release_manifest_sha256':hashlib.sha256(raw).hexdigest()}
+    except (OSError,ValueError,TypeError):return {'advisor_release':None,'release_manifest_sha256':None}
+
+
+def use_public_voice(req,data):
+    m=data.get('metadata') or {};r=data.get('routing') or {}
+    return (getattr(req,'experience',None)=='advisor' and getattr(req,'force_engine',None) in (None,'auto') and
+            not getattr(req,'mssv',None) and not (m.get('advisor_entities') or {}).get('mssv') and
+            r.get('risk_tier')!='RED' and m.get('advisor_category') not in ('STUDENT_STATUS','CLASS_STATS','COURSE_TREND') and
+            m.get('engine_mode')!='ADVISOR_PLAN' and not m.get('roster_provenance') and
+            'scope_check' not in (m.get('workflow_tools') or []))
+
 
 def install(s,root,key='',model='gemini-2.5-flash',slm_url=None):
     from fastapi.responses import JSONResponse,HTMLResponse
     profile='local-slm' if slm_url else 'gemini-public' if key else 'offline-tools'
+    release=release_identity()
     run_live.answer=make_answer(run_live.answer,key,model)
     # Keep year followup behavior for Gemini answers, without relabeling output.
     original_next=conversation.next_context
@@ -142,7 +166,7 @@ def install(s,root,key='',model='gemini-2.5-flash',slm_url=None):
                 if getattr(req,'force_engine',None)=='continual_lora' and s._router.route_decision(req.question).risk_tier!='RED':
                     return JSONResponse(content={'question':req.question,'answer':unavailable()['predicted_answer'],'routing':{'selected_engine':'continual_lora','actual_engine_used':'continual_lora','risk_tier':'GREEN','detected_signals':[],'routing_reason':'Không có trọng số LoRA trong bản portable'},'metadata':{'engine_mode':'LORA_UNAVAILABLE','source_label':unavailable()['source_label'],'inference_source':'unavailable','model_name':None,'latency_ms':0,'deployment_profile':profile},'context_token':None})
                 result=_old(req);data=json.loads(result.body) if hasattr(result,'body') else result
-                data=fix_response(data,profile)
+                data=fix_response(data,profile,public_voice=use_public_voice(req,data))
                 meta=data.get('metadata') or {}
                 if getattr(req,'experience',None)=='advisor' and getattr(req,'force_engine',None) in (None,'auto'):
                     product_copy(data)
@@ -156,7 +180,7 @@ def install(s,root,key='',model='gemini-2.5-flash',slm_url=None):
         elif path=='/api/knowledge/status':
             from calendar_source import pack_status
             from reviewed_sources import status as reviewed_status
-            dep.call=lambda:{**idx.stats(),'product_version':'15.0' if slm_url else '12.0','deployment_profile':profile,'model':model if key or slm_url else None,'mode':'portable_advisor','pure_lora_available':False,'intelligence_revision':'2.0.0-pilot','grounded_pilot':os.environ.get('CHRONOREG_GROUNDED_PILOT')=='1','chat_streaming':True,'semantic_pilot':s._semantic_pilot,'calendar_pack':pack_status(root),'scoped_source_review':reviewed_status(root)}
+            dep.call=lambda:{**idx.stats(),**release,'product_version':'15.0' if slm_url else '12.0','deployment_profile':profile,'model':model if key or slm_url else None,'mode':'portable_advisor','pure_lora_available':False,'intelligence_revision':'2.0.0-pilot','grounded_pilot':os.environ.get('CHRONOREG_GROUNDED_PILOT')=='1','chat_streaming':True,'semantic_pilot':s._semantic_pilot,'calendar_pack':pack_status(root),'scoped_source_review':reviewed_status(root)}
         elif path=='/api/answer-v2' and 'POST' in methods:
             dep.call=lambda req:JSONResponse(status_code=503,content={'detail':'Experimental dispatch not enabled in portable profile; use /api/advisor/chat.'})
         elif path=='/' and 'GET' in methods:
