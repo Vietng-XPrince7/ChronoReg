@@ -203,6 +203,8 @@ class LocalClient:
   self.ollama=url.endswith('/ollama');self.url=url.removesuffix('/ollama');self.transport=transport
  def post(self,url,json,timeout):
   import httpx
+  from advisor_interactive_budget import limit_timeout
+  timeout=limit_timeout(timeout)
   messages=[dict(m) for m in json['messages']]
   if messages and messages[0]['role']=='system':
    messages[0]['content']+=(' Giữ đúng định dạng JSON được yêu cầu, không thêm lời ngoài JSON. Trong lời tư vấn, gọi người hỏi là cô, xưng em.' if json.get('format') else ' Luôn gọi người hỏi là cô, xưng em. Cô là giảng viên/cố vấn học tập. Nêu kết luận trước, tiếp theo giải thích và việc cô nên làm. Không chỉ chép lại văn bản.')

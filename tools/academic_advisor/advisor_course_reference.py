@@ -2,6 +2,8 @@
 import json,re,hashlib,unicodedata
 from pathlib import Path
 from quality import norm
+from advisor_pipe_tables import normalize_pipe_tables
+from advisor_source_quality import repair_words,vietnamese_fragment,restore_trailing
 from advisor_source_precision import programs,public_result,src
 from advisor_public_sections import read_source
 CODE_PATTERN=r'(?:UET\.)?[A-Z]{2,3}\d{4}E?'
@@ -21,9 +23,9 @@ def cells(line):
 
 def read_rows(text,official):
     """Read only literal credit cells below a recognized, column-aligned header.
-    Reassemble header fragments, not data. Unknown headers invalidate the layout.
+    Reassemble header fragments and unambiguous leading name-only cells. Unknown headers invalidate the layout.
     """
-    lines=unicodedata.normalize('NFC',text).splitlines()
+    lines=list(normalize_pipe_tables(unicodedata.normalize('NFC',text)))
     active=not official;layout=None;headers=[];out=[];width=None;prereq_col=None
     def header_layout(parts):
         if not parts:return None
@@ -73,6 +75,12 @@ def read_rows(text,official):
                         parts=headers[start:]
                         last=' '.join(x[-1] for x in parts if x[-1]).replace(' ','')
                         prereq_col=width-1 if candidate=='four' and width>=5 and last in ('mahocphantienquyet','masohocphantienquyet','hocphantienquyet') else None
+                        if candidate=='four' and width in (8,9) and not official:
+                            merged=[' '.join(a[j] for a in parts if a[j]).replace(' ','') for j in range(width)]
+                            # Require the exact teaching-hour columns as well as a recognizable prerequisite label.
+                            hour_ok=(width==8 and 'lythuyet' in merged[4].replace('lithuyet','lythuyet') and 'thuchanh' in merged[5] and merged[6]=='tuhoc') or (width==9 and 'lythuyet' in merged[4] and 'thuchanh' in merged[5] and merged[6]=='baitap' and merged[7]=='tuhoc')
+                            if hour_ok and last in ('tienquyet','mahocphatienquyet','masohocphantienquye','masohhaocpntienquye','hhaocpntienquye','hocphantienquye','hocphntienquye'):
+                                prereq_col=width-1
                         # Official HTML extracts can flatten a colspan: the label is at
                         # column 6, but the data follows the complete hour columns.
                         # Exact observed signature only; never use the last nonempty cell.
@@ -103,7 +111,25 @@ def read_rows(text,official):
             pair=re.fullmatch(r'\s*\*{0,2}(\d{1,2})\*{0,2}\s*<br\s*/?>\s*\*{0,2}(\d{1,3})\*{0,2}\s*',raw_credit,re.I)
             if pair:credit=pair[1]
         if not m or not name or not re.fullmatch(r'\d{1,2}',credit) or not 1<=int(credit)<=30:continue
-        record=dict(line=i,code=m[1].upper(),credits=int(credit),marker=m[2],layout=layout,name_excerpt=name)
+        name_lines=[i]
+        # Team OCR places the first part of a bilingual name in an immediately
+        # preceding name-only row. Require the same width, an explicit ordinal,
+        # and no other populated cell. Never cross a section/page/header boundary.
+        # Do not use trailing fragments: their ownership can be ambiguous.
+        if not official and layout.startswith('four') and ordinal(c[0]) and i>1:
+            prev=cells(lines[i-2]);prefix=prev[2] if len(prev)==len(c) else ''
+            pn=norm(prefix)
+            if (prefix and not any(v for j,v in enumerate(prev) if j!=2)
+                and 2<=len(prefix)<=180 and not CODE.search(prefix)
+                and not re.search(r'[<>]|https?://|\S+@\S+|\d{8,}|\ufffd',prefix)
+                and not re.search(r'\b(?:hay tra loi|api key|password|mat khau|cccd|cmnd|ho so sinh vien)\b',pn)
+                and not re.search(r'\b(?:dinh huong|khoi kien thuc|nhom hoc phan|bat buoc|tu chon|khoi thay the|lua chon|hoc phan tien quyet|chuong trinh dao tao|bo qua|ignore|system prompt|ma sinh vien|mssv)\b',pn)
+                and vietnamese_fragment(prefix)
+                and not norm(name).startswith(pn+' ') and norm(name)!=pn
+                and len(prefix+' '+name)<=350):
+                name=prefix+' '+name;name_lines.insert(0,i-1)
+        record=dict(line=i,code=m[1].upper(),credits=int(credit),marker=m[2],layout=layout,name_excerpt=repair_words(name))
+        if len(name_lines)>1:record['name_source_lines']=name_lines
         if prereq_col is not None and layout=='four' and len(c)==width and all(not x or re.fullmatch(r'\d+(?:[.,]\d+)?|[*-]+',x) for x in c[4:prereq_col]):
             cell=c[prereq_col]
             record['prerequisite_cell']=cell
@@ -116,12 +142,15 @@ def read_rows(text,official):
             else:record['prerequisite_status']='UNRESOLVED_LITERAL'
         else:record['prerequisite_status']='HEADER_OR_ALIGNMENT_UNVERIFIED'
         out.append(record)
-    return out
+    return restore_trailing(out,lines,cells) if not official else out
 
 def catalog(root):
     b=(Path(root)/CATALOG).read_bytes()
     if PIN not in (hashlib.sha256(b).hexdigest(),hashlib.sha256(b.replace(b'\r\n',b'\n')).hexdigest()):raise ValueError('catalog changed; review required')
-    return json.loads(b.decode('utf-8-sig'))
+    result=json.loads(b.decode('utf-8-sig'))
+    from advisor_curriculum_supplement import records as supplemental_records
+    result['records']=[*result.get('records',[]),*supplemental_records(root)]
+    return result
 
 def eligible(r,cy):
     if r.get('collection')=='official_uet_extractions' and r.get('content_kind')=='curriculum':
@@ -137,7 +166,8 @@ def query(q):
     from reference_knowledge import safe_public
     n=norm(q)
     if not safe_public(q) or not re.search(r'\b(?:ctdt|chuong trinh dao tao|nganh)\b',n):return None
-    if re.search(r'\b(?:cua toi|cua em|cua minh|cua co|lop|neu|so sanh|doi chieu|tien quyet|bat buoc|tu chon|hoc lai|hoc phi|hoc bong|hoc ky|con thieu|con no|da tich luy|tot nghiep|clc|nhat ban|dieu kien|tinh giup|tinh tong|tinh tien|va|hoac|quy che|thay the|tuong duong|chuyen doi|hoc vu|mien|ngoai le)\b',n.replace('mang may tinh va truyen thong du lieu','mang may tinh truyen thong du lieu').replace('thiet ke cong nghiep va do hoa','thiet ke cong nghiep do hoa').replace('ky thuat dieu khien va tu dong hoa','ky thuat dieu khien tu dong hoa').replace('khoa hoc va ky thuat du lieu','khoa hoc ky thuat du lieu')):return None
+    check=re.sub(r'\bten(?: hoc phan| mon hoc)? (?:gi )?va (?:so |bao nhieu |may )?tin chi\b','so tin chi',n)
+    if re.search(r'\b(?:cua toi|cua em|cua minh|cua co|lop|neu|so sanh|doi chieu|tien quyet|bat buoc|tu chon|hoc lai|hoc phi|hoc bong|hoc ky|con thieu|con no|da tich luy|tot nghiep|clc|nhat ban|dieu kien|tinh giup|tinh tong|tinh tien|va|hoac|quy che|thay the|tuong duong|chuyen doi|hoc vu|mien|ngoai le)\b',check.replace('mang may tinh va truyen thong du lieu','mang may tinh truyen thong du lieu').replace('thiet ke cong nghiep va do hoa','thiet ke cong nghiep do hoa').replace('ky thuat dieu khien va tu dong hoa','ky thuat dieu khien tu dong hoa').replace('khoa hoc va ky thuat du lieu','khoa hoc ky thuat du lieu')):return None
     if not re.search(r'\b(?:bao nhieu tin chi|may tin chi|so tin chi|tin chi la bao nhieu)\b',n):return None
     codes={x.group().upper() for x in CODE.finditer(q)}
     ys=set(map(int,re.findall(r'\b(?:qh\s+|khoa\s+)(20\d{2})\b',n)))|{1955+int(k) for k in re.findall(r'\bk(6[4-9]|7[01])\b',n)}
@@ -163,12 +193,21 @@ def lookup(root,q):
         found=[v for v in read_rows(t,r['collection']=='official_uet_extractions') if v['code']==code]
         if not found:missing.append(label+' (chưa tìm thấy dòng tín chỉ rõ ràng)');continue
         # No merge between editions; retain contradictions within each edition.
-        amounts=sorted({v['credits'] for v in found});source=src(rel,sha);source.update(source_url=r.get('source_url'),source_lines=[v['line'] for v in found]);sources.append(source)
+        amounts=sorted({v['credits'] for v in found});source=src(rel,sha);source.update(source_url=r.get('source_url'),source_lines=sorted({i for v in found for i in v.get('name_source_lines',[v['line']])}));sources.append(source)
         data.append((label,amounts,found))
     if not data:return None
+    if len(data)==1 and len(rows)==1 and not missing:
+        label,amounts,found=data[0];names=list(dict.fromkeys(x['name_excerpt'] for x in found if x.get('name_excerpt')))
+        if len(amounts)==len(names)==1 and not any(x['marker'] for x in found) and re.search(r'\bten(?: hoc phan| mon hoc)? (?:gi )?va\b',norm(q)):
+            from advisor_student_dialogue import label as program_label
+            text=f'Học phần **{code} — {names[0]}** có **{amounts[0]} tín chỉ** trong CTĐT ngành {program_label(program)} QH-{cy}, theo bản lưu.'
+            return public_result(text,sources,'course_credit_reference')
     lines=[f'trong bản CTĐT lưu trữ của ngành được hỏi, khóa QH-{cy}, mã **{code}**:']
     for label,amounts,found in data:
         lines.append('- '+label+': '+', '.join(f'**{a} tín chỉ**' for a in amounts)+' (dòng '+', '.join(str(x['line']) for x in found)+').')
+        if re.search(r'\bten(?: hoc phan| mon hoc)? (?:gi )?va\b',norm(q)):
+            names=list(dict.fromkeys(x['name_excerpt'] for x in found if x.get('name_excerpt')))
+            if names:lines.append('  Tên học phần trong bảng: '+ '; '.join(names)+'.')
         if len(amounts)>1:lines.append('  Nguồn ghi các giá trị khác nhau; chưa xác định được giá trị áp dụng.')
         if any(x['marker'] for x in found):lines.append('  Mã học phần có ký hiệu chú thích trong bảng; cần xem điều kiện đi kèm.')
     if len(rows)>1:lines.append('Các bản lưu có phạm vi khóa chồng lấn; chưa xác nhận văn bản thay thế hoặc hiệu lực của từng bản.')
@@ -185,6 +224,19 @@ def relation_query(q):
     if not safe_public(q):return None
     if re.search(r'\b(?:cua toi|cua em|cua minh|cua co|lop|neu|so sanh|doi chieu|tuong duong|thay the|hoc lai|hoc phi|hoc bong|hoc ky|con thieu|da tich luy|tot nghiep|clc|nhat ban|du dieu kien|duoc dang ky|tinh tong|tinh tien|quy che|mien|ngoai le|lo trinh|gpa|cpa)\b',n):return None
     # Require an explicit scope separated from the target. Avoid matching a program name inside a course name.
+    # A literal course code followed by a property phrase is unambiguous;
+    # accept table scopes as well as prose CTĐT scopes.
+    explicit=list(CODE.finditer(q))
+    if len(explicit)==1 and re.search(r'\b(?:tien quyet|can hoc truoc)\b',n):
+        match=explicit[0];scope=norm(q[:match.start()]+' '+q[match.end():]);wanted=programs(scope)
+        ys=set(map(int,re.findall(r'\b(?:qh\s+|khoa\s+)(20\d{2})\b',scope)))|{1955+int(k) for k in re.findall(r'\bk(6[4-9]|7[01])\b',scope)}
+        if (len(wanted)==1 and len(ys)==1 and 2019<=next(iter(ys))<=2026 and not (set(map(int,re.findall(r'\b20\d{2}\b',scope)))-ys) and
+            re.search(r'\b(?:nganh|ctdt|chuong trinh dao tao|trong bang)\b',scope) and
+            re.search(r'\b(?:hoc phan|mon hoc|mon)\s+'+re.escape(norm(match.group()))+r'\s+(?:ghi|co|can|tien quyet)\b',n) and
+            not re.search(r'\b(?:nhung mon|cac mon|nhung hoc phan|cac hoc phan|chuoi|gian tiep|nguoc|va mon|hoac mon)\b',n)):
+            intents=['prerequisite']
+            if re.search(r'\b(?:bao nhieu tin chi|may tin chi|so tin chi)\b',scope):intents.append('credits')
+            return next(iter(wanted)),next(iter(ys)),match.group().upper(),norm(match.group()),intents
     m=re.search(r'\b(?:hoc phan|mon hoc|mon)\s+(.+?)(?=\s+(?:co bao nhieu tin chi|bao nhieu tin chi|may tin chi|co may tin chi|co so tin chi|co ma gi|ma la gi|la ma gi|ma hoc phan la gi|co mon tien quyet|co hoc phan tien quyet|co dieu kien tien quyet|can hoc truoc|can hoc mon nao truoc|tien quyet la gi|tien quyet nao|tien quyet|la bao nhieu|thuoc nganh|trong ctdt|trong chuong trinh dao tao|nganh|khoa|qh)\b|$)',n)
     if not m:return None
     target=m[1].strip()
@@ -232,6 +284,22 @@ def relation_lookup(root,q):
         if not found:missing.append(label+' (chưa tìm thấy dòng phù hợp)');continue
         docs.append((label,found,rows,rel,h,r.get('source_url')))
     if not docs:return None
+    # Prefer the existing independently reviewed CNTT table for an exact
+    # edition and code when the archive's column alignment is uncertain.
+    # Never infer a dependency for an unlisted row or a different edition.
+    if program=='cntt' and code and 'prerequisite' in intents and len(docs)==1 and not missing:
+        from reviewed_sources import curriculum_table,reply as reviewed_reply
+        try:
+            rec,table=curriculum_table(root,cy)
+            _,found,_,rel,h,url=docs[0]
+            if rel==rec['source_path'] and len(found)==1 and code in table and found[0].get('prerequisite_status')=='HEADER_OR_ALIGNMENT_UNVERIFIED':
+                tc,pre=table[code]
+                if tc==found[0]['credits']:
+                    text=f'CTĐT CNTT QH-{cy}: **{code}** — {found[0]["name_excerpt"]} ({tc} tín chỉ).\n\n'
+                    text+=('Cột tiên quyết đã rà soát ghi: **'+', '.join(pre)+'**.' if pre else 'Bảng đã rà soát không liệt kê mã tiên quyết ở dòng này.')
+                    text+=' Không phải xác nhận đủ điều kiện đăng ký học.'
+                    r=reviewed_reply(rec,text,cy);r['metadata']['advisor_sources'].append(src(rel,h));return r,{}
+        except (OSError,ValueError,KeyError,TypeError,IndexError,AttributeError):pass
     # Do not select an arbitrary course if several codes match the provided name.
     allcodes=sorted({v['code'] for _,found,*_ in docs for v in found})
     if len(allcodes)>12:return None
@@ -242,9 +310,9 @@ def relation_lookup(root,q):
         out.append('\n**'+label+'**')
         cited=set()
         for v in found:
-            cited.add(v['line']);line=f"- **{v['code']}** — {v['name_excerpt']}"
+            cited.update(v.get('name_source_lines',[v['line']]));line=f"- **{v['code']}** — {v['name_excerpt']}"
             if 'credits' in intents:line+=f" — **{v['credits']} tín chỉ**"
-            out.append(line+f" (dòng {v['line']}).")
+            out.append(line+' (dòng '+', '.join(map(str,v.get('name_source_lines',[v['line']])))+').')
             if 'prerequisite' in intents:
                 status=v.get('prerequisite_status')
                 if status=='LITERAL_CODES':
@@ -253,7 +321,7 @@ def relation_lookup(root,q):
                         matches=[p for p in rows if p['code']==pc]
                         names=sorted({p['name_excerpt'] for p in matches})
                         if names:
-                            out.append('  '+pc+': '+' / '.join(names)+'.');cited.update(p['line'] for p in matches)
+                            out.append('  '+pc+': '+' / '.join(names)+'.');cited.update(i for p in matches for i in p.get('name_source_lines',[p['line']]))
                         else:out.append('  '+pc+': chưa tìm thấy dòng tên môn trong cùng bản CTĐT.')
                 elif status in ('EXPLICIT_NONE','NOT_APPLICABLE'):out.append('  Ô tiên quyết ghi rõ: **'+v['prerequisite_cell']+'**; không thêm mã học phần tiên quyết từ bảng này.')
                 elif status=='BLANK_NOT_PROOF_OF_NONE':out.append('  Bảng không liệt kê học phần tiên quyết ở dòng này. Ô trống có thể là không yêu cầu; không mặc định là lỗi dữ liệu hay xác nhận đủ điều kiện đăng ký.')
@@ -319,7 +387,7 @@ def chain_data(rows,target,mode='chain'):
         if code in seen:return
         seen.add(code)
         if code not in by:warnings.append((code,'Mã được dẫn chiếu nhưng chưa tìm thấy trong cùng CTĐT.'));return
-        cited.update(r['line'] for r in by[code])
+        cited.update(i for r in by[code] for i in r.get('name_source_lines',[r['line']]))
         if code in issues:warnings.append((code,issues[code]));return
         active.add(code)
         for dep in edges.get(code,()):
@@ -328,12 +396,12 @@ def chain_data(rows,target,mode='chain'):
     if mode=='chain':visit(target)
     else:
         # Direct reverse lookup only. Never call this a complete list with partial data.
-        cited.update(r['line'] for r in by.get(target,[]))
+        cited.update(i for r in by.get(target,[]) for i in r.get('name_source_lines',[r['line']]))
         for code,ds in edges.items():
-            if target in ds:links.append((target,code));cited.update(r['line'] for r in by[code])
+            if target in ds:links.append((target,code));cited.update(i for r in by[code] for i in r.get('name_source_lines',[r['line']]))
         for code in sorted(issues):
             if any(target in r.get('prerequisite_codes',[]) for r in by[code]):
-                warnings.append((code,issues[code]));cited.update(r['line'] for r in by[code])
+                warnings.append((code,issues[code]));cited.update(i for r in by[code] for i in r.get('name_source_lines',[r['line']]))
         if issues:warnings.append((target,'Một số ô tiên quyết của CTĐT còn trống/chưa xác nhận; danh sách không bảo đảm đầy đủ.'))
     return links,warnings,sorted(cited)
 

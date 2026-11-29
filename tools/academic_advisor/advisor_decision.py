@@ -23,6 +23,9 @@ def ascii_text(q):
     return ''.join(c for c in unicodedata.normalize('NFKD',q.lower().replace('đ','d')) if not unicodedata.combining(c))
 
 def route(q,prior,root,*,red=False):
+    from advisor_scholarship_reference import route as scholarship_reference
+    scholarship=scholarship_reference(root,q,prior,red=red)
+    if scholarship is not None:return scholarship
     n=norm(q);a=ascii_text(q)
     # Carry only explicitly supplied hypothetical inputs, not actual record grades.
     # A new topic, cohort, person or unrestricted continuation cannot inherit them.

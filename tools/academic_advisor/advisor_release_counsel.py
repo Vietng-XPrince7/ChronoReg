@@ -122,7 +122,8 @@ def graduation_rank(root,q):
         text+='xếp hạng tốt nghiệp căn cứ CPA toàn khóa (khoản 5 Điều 47):\n'+'\n'.join('- '+label+': '+low+'–'+high for label,low,high in ranges.values())
     text+='\n\n**Điều kiện khác cần lưu ý:**\n- Theo khoản 7 Điều 47, hạng Giỏi hoặc Xuất sắc bị hạ một hạng nếu khối lượng học phần phải học lại vượt quá '+pct[1]+'% tổng tín chỉ toàn CTĐT hoặc bị kỷ luật từ mức cảnh cáo trở lên.\n- Phải đáp ứng điều kiện tốt nghiệp tại khoản 1 Điều 46: đủ tín chỉ, CPA tối thiểu theo chương trình, chuẩn ngoại ngữ, các học phần điều kiện và những yêu cầu khác, trong thời gian đào tạo tối đa.\n\n**Cách thực hiện (lời khuyên):** theo dõi CPA tích lũy chứ không chỉ GPA từng kỳ; ưu tiên đạt kết quả tốt, hạn chế học lại; kiểm tra các học phần còn nợ và chuẩn đầu ra theo CTĐT đúng ngành. Chưa có bảng điểm và số tín chỉ thì không thể tính mức GPA cần đạt ở các kỳ còn lại.\n\nCăn cứ: khoản 1 Điều 46, khoản 5 và 7 Điều 47 QĐ 3626/QĐ-ĐHQGHN. Cần xác nhận văn bản áp dụng đúng khóa.'
     combined=dict(cs[0]);combined['articles']=[a for c in cs for a in c['articles']];combined['answer']='\n\n'.join(c['answer'] for c in cs)
-    return source_response(text,'graduation_rank_advice',combined),{}
+    from advisor_interactive_scenarios import rank_state
+    return source_response(text,'graduation_rank_advice',combined),rank_state(q,selected[0]) if len(selected)==1 else {}
 
 def route(root,q,prior):
     ranked=graduation_rank(root,q)

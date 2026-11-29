@@ -52,40 +52,45 @@ BLOCK=re.compile(r'\b(?:du doan|du bao|co hoi|kha nang|lieu|co do|co trung tuyen
 
 def route(q,root):
     n=norm(q)
-    if not re.search(r'\b(?:diem chuan|diem trung tuyen)\b',n):return None
-    check=n
-    if set(re.findall(r'\b20\d{2}\b',n))=={'2026'} and re.search(r'\bcn\d{1,2}\b',n) and not re.search(r'\b(?:nghia la gi|la gi|giai thich|cach tinh|vi sao|the nao de|ap dung|du dieu kien)\b',n):
-        check=re.sub(r'\btieu chi phu\b',' ',n)
+    if not re.search(r'\b(?:diem chuan|diem trung tuyen)\b',n) and not (re.search(r'\bbang diem\b',n) and re.search(r'\btieu chi phu\b',n) and re.search(r'\bcn\d{1,2}\b',n)):return None
+    check=re.sub(r'\b(?:du lieu|vat lieu)\b',' ',n)
+    if set(re.findall(r'\b20\d{2}\b',n))=={'2026'} and re.search(r'\bcn\d{1,2}\b',n) and not re.search(r'\b(?:nghia la gi|giai thich|cach tinh|vi sao|the nao de|ap dung|du dieu kien)\b',n) and (not re.search(r'\bla gi\b',n) or re.search(r'\b(?:diem chuan|diem trung tuyen)\b.*\bva tieu chi phu la gi$',n)):
+        check=re.sub(r'\btieu chi phu\b',' ',check)
     if BLOCK.search(check):return None
     years=sorted(set(map(int,re.findall(r'\b20\d{2}\b',n))))
+    if not years and re.search(r'\b(?:qua cac nam|qua tung nam|theo thoi gian)\b',n):years=sorted(SOURCES)
     if not years or any(y not in SOURCES for y in years):return None
     # Only interpret explicit historical range when both endpoints present.
-    if len(years)==2 and re.search(r'\b'+str(years[0])+r'\s*[-–]\s*'+str(years[-1])+r'\b',q):years=list(range(years[0],years[-1]+1))
+    if len(years)==2 and (re.search(r'\b'+str(years[0])+r'\s*[-–—]\s*'+str(years[-1])+r'\b',q) or re.search(r'\b'+str(years[0])+r'\s*(?:den|toi)\s*(?:nam\s+)?'+str(years[-1])+r'\b',n)):years=list(range(years[0],years[-1]+1))
     # Retain existing separately reviewed single-year 2026 all-program route.
     if years==[2026] and re.fullmatch(r'(?:(?:cho co |cho em |cho biet |tra cuu |liet ke |bang )?)(?:diem chuan|diem trung tuyen)(?: (?:tat ca|toan bo|cac) nganh(?: dao tao)?| (?:dai hoc )?chinh quy)?(?: (?:cua )?uet)?(?: nam)? 2026(?: (?:cua )?uet)?',n):return None
     methods=[(k,v) for k,v in [('thpt','THPT'),('sat','SAT'),('ielts','IELTS'),('hsa','ĐGNL'),('dgnl','ĐGNL'),('danh gia nang luc','ĐGNL')] if re.search(r'\b'+k+r'\b',n)]
     methods=list(dict.fromkeys(v for k,v in methods))
-    if len(methods)>1:return None
-    method=methods[0] if methods else None
-    if method and any(y!=2022 and (method!='THPT' or y>=2025) for y in years):return None
+    if len(methods)>1 and years!=[2022]:return None
+    method=methods[0] if len(methods)==1 else None
+    if methods and any(y!=2022 and (method!='THPT' or y>=2025) for y in years):return None
     try:
         holds=fresh_ledger(root);tables={};sources=[]
         for y in years:
             table,source=load(root,y,holds);tables[y]=table;sources.append(source)
     except (OSError,ValueError,KeyError,TypeError,UnicodeError):return None
     codes=set(x.upper() for x in re.findall(r'\bcn\d{1,2}\b',n));explicit_codes=bool(codes)
+    # Resolve full source names first: a shorter acronym inside a longer
+    # program title (e.g. CNTT Nhật Bản) is not an independent program.
+    names=sorted({(norm(row[1]),row[0]) for t in tables.values() for row in t},key=lambda x:-len(x[0]))
+    matched_names=set()
+    for name,c in names:
+        if re.search(r'\b'+re.escape(name)+r'\b',n):
+            if explicit_codes and c not in codes:return None
+            codes.add(c);matched_names.add(c);n=re.sub(r'\b'+re.escape(name)+r'\b',' ',n)
     for a,c in ALIASES.items():
         if re.search(r'\b'+a+r'\b',n):
             if a=='cntt' and re.search(r'\b(?:nhat ban|chat luong cao)\b',n):return None
             if explicit_codes and c not in codes:return None
             codes.add(c)
-    # Match longest full name first so CNTT Japan cannot become CN1.
-    if tables:
-        names=sorted({(norm(row[1]),row[0]) for t in tables.values() for row in t},key=lambda x:-len(x[0]))
-        for name,c in names:
-            if re.search(r'\b'+re.escape(name)+r'\b',n):
-                if explicit_codes and c not in codes:return None
-                codes.add(c);n=re.sub(r'\b'+re.escape(name)+r'\b',' ',n)
+    # Explicit codes without a recognized name are allowed only when there
+    # is no separately named program conflicting with the table.
+    if explicit_codes and re.search(r'\bnganh (?!dao tao\b|cua\b|uet\b|nam\b|202[2-6]\b|ma\b|cn\d+\b)',n) and not matched_names:return None
     allq=bool(re.search(r'\b(?:cac nganh|tat ca|toan bo|bang diem chuan|bang diem trung tuyen)\b',n))
     if not codes and not allq:return None
     if not codes and re.search(r'\bnganh\s+(?!dao tao\b|cua\b|uet\b|nam\b|202[2-6]\b)',n):return None
@@ -98,7 +103,7 @@ def route(q,root):
         lines+=['',f'**Năm {y} — '+('theo các phương thức' if y==2022 and not method else 'THPT' if y<=2024 and not method else method if method else 'điểm trúng tuyển công bố')+'**']
         if not selected:lines.append('Không tìm thấy mã ngành được hỏi trong bảng năm này.');continue
         labels=['SAT','ĐGNL','IELTS','THPT'] if y==2022 else ['Điểm']
-        idx=list(range(len(labels))) if not method or y!=2022 else [labels.index(method)]
+        idx=list(range(len(labels))) if not methods or y!=2022 else [i for i,v in enumerate(labels) if v in methods]
         labels=[labels[i] for i in idx]
         if y==2026:labels+=['Tiêu chí phụ']
         lines+=['| Mã XT | Ngành | '+' | '.join(labels)+' |','|---|---|'+'---:|'*len(labels)]
@@ -108,8 +113,9 @@ def route(q,root):
             lines.append('| '+ ' | '.join([code,name,*vals])+' |')
         missing=sorted(codes-{row[0] for row in selected})
         if missing:lines.append('Không có trong bảng này: '+', '.join(missing)+'.')
-        lines.append('Nguồn: `'+next(s['source_path'] for s in sources if s['year']==y)+'`.')
+        lines.append(f'Nguồn: Thông báo điểm trúng tuyển UET năm {y}.')
     if len(years)>1:lines+=['','Lưu ý: phương thức, cách quy đổi và tên ngành có thể thay đổi giữa các năm; không suy ra tương đương chỉ từ cùng mã xét tuyển.']
+    if 2026 in years and re.search(r'\btieu chi phu\b',norm(q)):lines+=['','Tiêu chí phụ trong bảng áp dụng khi thí sinh bằng điểm trúng tuyển; đối chiếu thông báo theo đúng năm.']
     lines+=['','Thông tin theo bản tài liệu lưu trữ, không phải dự báo hay kết luận đủ điều kiện trúng tuyển.']
     r=response('\n'.join(lines),'admissions_history',['reference_search'],sources)
     r['metadata'].update(engine_mode='ADVISOR_EVIDENCE',inference_source='deterministic_historical_admissions',source_label='Bảng điểm trúng tuyển UET',reference_only=True,quality_qualified=False,source_path=sources[0]['source_path'],sha256=sources[0]['sha256'])

@@ -3,7 +3,7 @@ import argparse,json,os,subprocess,sys,time,urllib.request,webbrowser,socket
 from pathlib import Path
 from contextlib import ExitStack
 from local_slm import server
-from launch_preflight import planner_runtime
+from launch_preflight import planner_runtime, ADVICE_MODEL
 HERE=Path(__file__).resolve().parent;ROOT=HERE.parents[1]
 
 def main():
@@ -26,6 +26,9 @@ def main():
   env={**os.environ,'PYTHONUTF8':'1','RAG_AUTO_LLM':'0',
        'CHRONOREG_SEMANTIC_PILOT':'1' if full else '0',
        'CHRONOREG_GROUNDED_PILOT':'1' if full else '0'}
+  # The team profile is reproducible; experimental overrides belong to probes.
+  if full:env['CHRONOREG_ADVICE_MODEL']=ADVICE_MODEL
+  else:env.pop('CHRONOREG_ADVICE_MODEL',None)
   cmd=[str(py),str(HERE/'portable_runtime.py'),'--repo',str(ROOT),'--port',str(a.port)]+(['--gemini'] if a.gemini else ['--slm-url',url] if url else [])
   proc=subprocess.Popen(cmd,cwd=ROOT,env=env)
   try:

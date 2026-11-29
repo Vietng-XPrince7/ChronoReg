@@ -111,6 +111,12 @@ def install(s,root):
             break
     if not found:raise RuntimeError('No /api/chat route')
     add_conversation(s,wrapped,request_type,root)
+    try:
+        from advisor_structured_corpus import get as compile_public_corpus
+        c=compile_public_corpus(s._advisor_reference_library)
+        print('STRUCTURED_PUBLIC_CORPUS_READY',json.dumps({'units':len(c.rows),'source_files':sum(r['access']=='structured_reference' for r in c.report),'build_ms':c.build_ms}),flush=True)
+    except (OSError,ValueError,KeyError,TypeError,AttributeError,UnicodeError) as exc:
+        print('STRUCTURED_PUBLIC_CORPUS_UNAVAILABLE',type(exc).__name__,flush=True)
     # UI overlay only: accurately label actual engines without editing Viet's tracked UI.
     ui=Path(root)/'studenthub_ui/index.html'
     if ui.is_file():

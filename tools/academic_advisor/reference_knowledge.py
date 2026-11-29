@@ -48,7 +48,7 @@ def cohort_request(q):
 
 def cohort_candidate(c,cy):
     if cy is None:return True
-    if '/curricula/' not in c.path:return False
+    if '/curricula/' not in c.path and not c.path.startswith('tools/academic_advisor/supplement_curriculum_'):return False
     if c.cohort_from is not None:
         return c.cohort_from<=cy and (c.cohort_to is None or cy<=c.cohort_to)
     # Only a search hint. The output explicitly distinguishes it from verified scope.
@@ -111,10 +111,12 @@ class ReferenceLibrary:
             # catalog changes; source bytes and publication holds are checked below.
             catalog=self.root/'data/raw/uet/curricula/catalog.json'
             raw=catalog.read_bytes() if catalog.is_file() else b''
-            fingerprint=hashlib.sha256(raw).hexdigest()
+            from advisor_curriculum_supplement import records as supplemental_records, fingerprint as supplemental_fingerprint, extend_index
+            supplemental=supplemental_records(self.root)
+            fingerprint=hashlib.sha256(raw+b'\0'+supplemental_fingerprint(self.root)).hexdigest()
             cat=json.loads(raw.decode('utf-8-sig')) if raw else {}
             exclusions=set();program_map={}
-            for r in cat.get('records',[]):
+            for r in [*cat.get('records',[]),*supplemental]:
                 if r.get('content_path'):program_map[r['content_path']]=r.get('program_identifier','')
             for r in cat.get('owner_excluded_documents',[]):
                 for key in ('source_path','doc_id','source_sha256','content_sha256'):
@@ -124,7 +126,7 @@ class ReferenceLibrary:
             comparison={r['path']:r for r in d.get('files',[]) if isinstance(r,dict) and r.get('path')}
             if self.index is None or fingerprint!=self._catalog_hash:
                 fresh_ledger(self.root)
-                self.index=normalize_reference_index(Index(self.root,include_pending=True))
+                self.index=normalize_reference_index(extend_index(Index(self.root,include_pending=True)))
                 self._catalog_hash=fingerprint
             self._catalog_exclusions=exclusions;self.program_map=program_map;self.comparison=comparison
             return self.index
@@ -160,7 +162,7 @@ class ReferenceLibrary:
         return (r.get('status') in ('OWNER_EXCLUDED_LEGACY_COPY','DUPLICATE_BODY_MATCH') or c.path in self._catalog_exclusions or c.doc_id in self._catalog_exclusions or c.sha in self._catalog_exclusions or Path(c.path).stem in self._catalog_exclusions)
     def route(self,q,prior=None):
         with self.lock:return self._route(q,prior)
-    def _route(self,q,prior=None):
+    def _route(self,q,prior=None,candidate_only=False):
         if not safe_public(q):return None
         # Do not reinterpret a personal continuation as a public search.
         if prior and prior.get('kind') in ('student','advisor_mission','advisor_task','semantic_task','advisor_agent') and not re.search(r'\b(?:uet|dhqghn|nam 20\d{2}|qh[- ]?20\d{2}|tuyen sinh)\b',norm(q)):return None
@@ -207,6 +209,7 @@ class ReferenceLibrary:
                 add(item)
                 if len(chosen)>=3:break
             if not chosen:return None
+            if candidate_only:return chosen
             lines=['Dạ cô, em tìm được các đoạn liên quan trong kho dữ liệu UET. Đây là trích dẫn tham khảo, không tự xác nhận hiệu lực hoặc điều kiện áp dụng.'];sources=[]
             if len(years)>1:
                 missing=sorted(y for y in years if not any(matches_period(c,{y},False) for c,t in chosen))

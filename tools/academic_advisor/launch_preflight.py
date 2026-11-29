@@ -35,6 +35,37 @@ def ensure_planner(exe, env):
     print('SEMANTIC_PLANNER_READY', MODEL, flush=True)
 
 
+# Pin the exact local advice model measured on the reference Windows machine.
+ADVICE_MODEL = 'qwen3.5:4b-q4_K_M'
+ADVICE_DIGEST = 'd8b0f5e9760cd1682034f292d7ef72ec46f432149be0df7574bf2d6e92e38c04'
+
+
+def ensure_advice(exe, env):
+    def installed():
+        rows = loopback_json(OLLAMA_BASE + '/api/tags', timeout=10).get('models', [])
+        return next((r for r in rows if r.get('name') == ADVICE_MODEL), None)
+    row = installed()
+    if row is None:
+        print('Downloading local advice model:', ADVICE_MODEL, flush=True)
+        subprocess.run([exe, 'pull', ADVICE_MODEL], env=env, check=True)
+        row = installed()
+    if not row or row.get('digest') != ADVICE_DIGEST:
+        raise RuntimeError('Local advice model digest does not match the tested version: ' + ADVICE_MODEL + '. Do not silently replace it; contact the project maintainer.')
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args, **kwargs):
+            raise RuntimeError('Unexpected redirect from local advice runtime')
+    payload = {'model': ADVICE_MODEL, 'messages': [{'role': 'user', 'content': 'Reply with OK.'}],
+               'stream': False, 'think': False, 'keep_alive': '10m',
+               'options': {'num_ctx': 4096, 'num_predict': 16, 'temperature': 0}}
+    req = urllib.request.Request(OLLAMA_BASE + '/api/chat', data=json.dumps(payload).encode(),
+                                 headers={'Content-Type': 'application/json'})
+    with urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect()).open(req, timeout=180) as r:
+        result = json.load(r)
+    if not result.get('message', {}).get('content', '').strip():
+        raise RuntimeError('Local advice model returned no text; check Ollama and available memory')
+    print('ADVICE_MODEL_READY', ADVICE_MODEL, ADVICE_DIGEST, flush=True)
+
+
 @contextmanager
 def planner_runtime(cache):
     exe = find_ollama()
@@ -58,6 +89,7 @@ def planner_runtime(cache):
             else:
                 raise RuntimeError('Ollama startup timed out; see planner-runtime.log')
         ensure_planner(exe, env)
+        ensure_advice(exe, env)
         yield
     finally:
         if proc is not None and proc.poll() is None:

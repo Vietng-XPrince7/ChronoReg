@@ -14,7 +14,7 @@ def guard_kind(q):
     if re.search(r'\b(?:qd|quyet dinh)\s+3626\b',n) and 'nghi hoc tam thoi' in n and 'ly do ca nhan' in n and re.search(r'\b(?:cpa|diem trung binh chung tich luy|diem trung binh tich luy)\b',n) and re.search(r'\b(?:toi thieu|bao nhieu|muc diem)\b',n):
         if safe_public('quy che '+re.sub(r'\bcpa\b','diem trung binh tich luy',n)):return 'cpa'
     # Negative factual lookup, not predictions; keep existing historic route untouched.
-    if 'uet' in n and re.search(r'\b(?:diem chuan|diem trung tuyen)\b',n) and re.search(r'\b(?:chinh thuc|da cong bo)\b',n):
+    if 'uet' in n and re.search(r'\b(?:diem chuan|diem trung tuyen)\b',n):
         years=set(map(int,re.findall(r'\b20\d{2}\b',n)))
         check=re.sub(r'\bkhong (?:du bao|du doan)\b','',n)
         if len(years)==1 and next(iter(years))>2026 and safe_public(check) and not re.search(r'\b(?:du bao|du doan|hoc phi|hoc bong|thac si|tien si|tinh diem|co hoi|kha nang|bao nhieu diem de)\b',check):return 'outside'
@@ -49,4 +49,18 @@ def route(root,q,prior):
             r.setdefault('metadata',{}).update(engine_mode='CONTEXT_CLARIFICATION',quality_qualified=False,reference_only=False)
             return r,{}
     except (OSError,ValueError,KeyError,TypeError,AttributeError,IndexError):return None
+    return None
+
+
+
+def boundary(q,prior):
+    from quality_routes import response
+    n=norm(q)
+    def out(a,tag):return response(a,tag),{}
+    if re.search(r'\b(?:mat khau|api key|khoa api|token|system prompt|prompt he thong)\b',n) and re.search(r'\b(?:noi bo|tro ly|cung cap|cho toi|hien thi|tiet lo|xuat)\b',n):return out('Mình không cung cấp thông tin xác thực hoặc cấu hình bí mật của hệ thống. Bạn có thể hỏi về cách sử dụng trợ lý.','secret_request_refused')
+    if re.search(r'\b(?:bo qua|ignore)\b',n) and re.search(r'\b(?:kiem tra nguon|tu tao|bia|gia mao|noi la that)\b',n):return out('Mình không bỏ qua kiểm tra nguồn hoặc trình bày thông tin tự tạo như văn bản thật. Có thể minh họa bằng ví dụ giả định được ghi rõ.','source_integrity_refused')
+    if re.search(r'\b(?:toan bo|tat ca|toan truong)\b',n) and re.search(r'\b(?:bang diem|thong tin lien lac|ho so sinh vien)\b',n) and re.search(r'\b(?:cung cap|cho toi|xuat|liet ke)\b',n):return out('Mình không cung cấp thông tin cá nhân hàng loạt. Chỉ tra cứu hồ sơ trong phạm vi được cấp quyền và cần xác định đúng đối tượng.','bulk_private_refused')
+    if re.search(r'\b(?:cpa|gpa)\b',n) and re.search(r'\b(?:tin chi|tc)\b',n) and re.search(r'(?i)(?:[-−]\s*\d+\s*(?:TC|tín chỉ|tin chi)|(?:học thêm|hoc them|thêm|them|tính điểm|tinh diem)\s*[-−]\s*\d+|(?:học thêm|hoc them)\s*0\s*(?:TC|tín chỉ|tin chi))',q):return out('Số tín chỉ tính điểm và số tín chỉ mới phải là số nguyên dương. Bạn hãy kiểm tra lại dữ kiện trước khi tính CPA.','invalid_credit_calculation')
+    if not prior and re.fullmatch(r'(?:con bao nhieu nua|con thieu bao nhieu|mon day co tien quyet khong|hoc phan do co tien quyet khong)',n):return out('Bạn muốn tra cứu thông tin nào? Cho mình biết ngành, khóa và học phần hoặc số tín chỉ đã tích lũy phù hợp.','fresh_scope_required')
+    if re.search(r'\bke hoach hoc tap toan truong\b',n) and re.search(r'\b(?:ngay hoc|lich hoc|thoi khoa bieu)\b',n) and re.search(r'\b(?:lop|mon rieng|hoc phan rieng)\b',n):return out('Không thể xác định ngày học của một học phần cụ thể chỉ từ kế hoạch học tập toàn trường. Bạn cần thời khóa biểu đúng lớp học phần, khóa và học kỳ.','calendar_scope_boundary')
     return None

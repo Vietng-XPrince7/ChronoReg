@@ -107,3 +107,36 @@ def lookup_rates(root,question):
     if len(candidates)!=1 or grade not in candidates[0]['values']:return None
     r=candidates[0]; val=f"{r['values'][grade]:,}".replace(',','.')
     return {'answer':f"Theo bảng định mức học bổng KKHT UET – ĐHQGHN năm học {y}-{y+1}:\n• {GROUPS[r['group']]} — {r['scope']}, loại {GRADES[grade]}: {val} đồng/tháng.\nĐây là định mức, không phải xác nhận sinh viên chắc chắn được cấp học bổng.", 'year':y,'path':rel,'sha256':sha,'normalized_sha256':normalized,'row_count':1,'table_kind':'scholarship_rate','source_url':('https://uet.edu.vn/quy-dinh-muc-hoc-bong-khuyen-khich-hoc-tap-cho-sinh-vien-dai-hoc-he-chinh-quy-trong-nam-hoc-2025-2026/' if y==2025 else None)}
+
+
+def scoped_rate(root,question):
+    from reviewed_sources import cohort_values,rate_value,RATE_LABELS
+    from advisor_source_precision import document,src
+    n=norm(question);has=lambda pat:bool(re.search(r'\b(?:'+pat+r')\b',n))
+    if not has('hoc bong|kkht') or not has('bao nhieu|may tien|muc|dinh muc|so tien|chenh nhau|chenh lech') or has('hoc phi|dieu kien|du dieu kien|xet cap|nhan duoc|thuc nhan|thac si|tien si|nghi dinh|tai tro|hutech|ulis|uit|bach khoa|ca nam|moi ky|hoc ky|tin chi|mien|giam'):return None
+    cy=cohort_values(n);pairs=re.findall(r'\b(20\d{2})\s*[-–—/]\s*(20\d{2})\b',question);grades=[g for g in GRADES if has(g)]
+    if len(cy)!=1 or len(pairs)!=1 or len(grades)!=1 or has('quyet dinh|qd|nd 179'):return None
+    c=next(iter(cy));y,z=map(int,pairs[0]);grade=grades[0]
+    if z!=y+1 or c>y or set(map(int,re.findall(r'\b20\d{2}\b',n)))-{c,y,z}:return None
+    groups=[k for k,p in [('standard','chuan'),('dmktkt','dmktkt|dinh muc kinh te ky thuat'),('tt23','tt 23|tt23|thong tu 23'),('clc_cntt','clc cntt|clc nganh cntt|chat luong cao cntt')] if has(p)]
+    # Keep legacy handling of follow-ups, single supported 2025/26 amounts and ambiguous groups.
+    compare=has('chenh nhau|chenh lech|so sanh');alias=has('may tien|may dong|bao nhieu mot thang')
+    if len(groups)!= (2 if compare else 1) or (not compare and not alias and y!=2023):return None
+    if compare and (set(groups)!={'standard','dmktkt'} or c==2022):return None
+    sg=subgroup(n);out=[];sources=[]
+    for g in groups:
+        if y==2023:
+            rows,rel,h,_=parse_rates(root,y);document(root,rel)
+            matches=[v for v in rows if (v['group']==g or v['group']=='combined' and g in ('tt23','dmktkt')) and c in v['cohorts'] and (v['subgroup'] is None or v['subgroup']==sg)]
+            if len(matches)!=1 or grade not in matches[0]['values']:return None
+            val=matches[0]['values'][grade];source=src(rel,h)
+        elif y in (2025,2026):
+            if c==2022:return None # use narrower existing reviewed rules for 2022 subdivisions
+            rec,val=rate_value(root,y,g,c,sg,grade)
+            source=dict(src(rec['source_path'],rec['source_sha']),source_url=rec['source_url'])
+        else:return None
+        out.append((RATE_LABELS[g],val));sources.append(source)
+    fmt=lambda x:f'{x:,}'.replace(',','.')
+    text=f'Định mức KKHT loại {GRADES[grade]}, khóa QH-{c}, năm học {y}–{z}:\n\n'+'\n'.join(f'- {k}: **{fmt(v)} đồng/tháng**.' for k,v in out)
+    if compare:text+=f'\n\nChênh lệch: **{fmt(abs(out[0][1]-out[1][1]))} đồng/tháng**.'
+    return text+'\n\nĐây là định mức công bố, không phải số tiền thực nhận.',list({x['source_path']:x for x in sources}.values())
