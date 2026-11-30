@@ -113,6 +113,78 @@ def academic_return(question):
     return bool(re.search(r'\b(?:ngoai ngu dau ra|chuan ngoai ngu|chuan dau ra ngoai ngu)\b.*\b(?:cua em|cua minh|cua toi|nganh em|nganh minh|nganh toi)\b|\b(?:quay lai|tro lai)\b.*\b(?:chuong trinh|ctdt|nganh|khoa)\b|\b(?:nganh|chuong trinh|ctdt) (?:cua )?(?:minh|em|toi)\b',n))
 
 
+def final_public_shorthand(root, question, prior):
+    """Strict public-only shorthand; delegate facts to the established source owners.
+
+    The caller must exclude explicit/classified student IDs, RED, research mode
+    and any signed task context. Never change the input sent to other routes.
+    """
+    if prior or not 5 <= len(question) <= 240:
+        return None
+    from advisor_class_roster import norm as fold
+    n=fold(question)
+    # No inferred cohort or program, and no other intent in the same turn.
+    m=re.fullmatch(r'(?:nganh )?(.+?) (k(?:6[7-9]|7[01])|(?:khoa|qh) 20(?:2[2-6])) (?:co )?tong(?: cong| so)? (\d{2,3}) (?:hay|hoac) (\d{2,3})(?: (?:tc|tin chi))?',n)
+    if m:
+        from advisor_source_precision import PROGRAMS
+        p=[k for k,aliases in PROGRAMS.items() if m[1] in aliases]
+        if m[1]=='ai':p=['artificial-intelligence']
+        if len(p)!=1 or m[3]==m[4]:return None
+        from advisor_uet_fast import total
+        cy=1955+int(m[2][1:]) if m[2].startswith('k') and m[2][1:].isdigit() else int(m[2].split()[-1])
+        return total(root,p[0],cy)
+    # Preserve the user's decimal literally, not the punctuation-stripped form.
+    m=re.fullmatch(r'(?:(k(?:6[7-9]|70)|(?:khoa|qh) 20(?:2[2-5])) )?cpa (\d(?: \d{1,2})?) (?:toan khoa|tich luy toan khoa) (?:co phai|co dat|dat|la) (?:tot nghiep )?(?:loai )?(xuat sac|gioi|kha|trung binh)(?: khong)? theo (?:qd|quyet dinh) 3626(?: khong)?',n)
+    if m:
+        raw=re.search(r'(?i)\bCPA\s*[:=]?\s*(\d(?:[.,]\d{1,2})?)(?![\d.,])',question)
+        if raw is None:return None
+        from decimal import Decimal
+        v=Decimal(raw[1].replace(',','.'))
+        if not 0<=v<=4:return None
+        from advisor_interactive_scenarios import route
+        names={'xuat sac':'Xuất sắc','gioi':'Giỏi','kha':'Khá','trung binh':'Trung bình'}
+        prefix=(m[1]+' ') if m[1] else ''
+        found=route(root,f'{prefix}CPA {raw[1]} toàn khóa có phải tốt nghiệp loại {names[m[3]]} theo QĐ 3626?',{})
+        if found is not None:return found
+        from quality_routes import response
+        return response('Mình chưa xác minh được điều khoản xếp hạng tốt nghiệp của QĐ 3626 cho phạm vi này. Chưa thể kết luận hạng tốt nghiệp từ mức CPA bạn nêu.','graduation_source_unverified'),{}
+    # A fully explicit disciplinary scenario, not an individual student decision.
+    m=re.fullmatch(r'(k(?:6[7-9]|70)|(?:khoa|qh) 20(?:2[2-5])) cpa (?:du|dat) (?:loai )?(xuat sac|gioi) nhung bi ky luat (?:tu muc )?canh cao(?: tro len)? hoc lai (\d{1,3}) (?:tc|tin chi) (?:hang (?:tot nghiep )?co doi khong|co bi ha hang(?: tot nghiep)? khong|co bi giam hang khong)(?: theo (?:qd|quyet dinh) 3626)?',n)
+    if m:
+        from advisor_quality_gate import get, scoped
+        from quality_routes import response,source_response
+        scope=scoped(question)
+        c=get(root,47,7) if scope else None
+        if not c or not all(t in fold(c['answer']) for t in ('ha mot hang','ky luat tu muc canh cao','hoc lai','xuat sac','gioi')):
+            return response('Mình chưa xác minh được khoản quy định hạ hạng cho khóa này. Cần đối chiếu QĐ 3626 và phạm vi áp dụng trước khi kết luận.','graduation_source_unverified'),{}
+        start,end=('Xuất sắc','Giỏi') if m[2]=='xuat sac' else ('Giỏi','Khá')
+        return source_response(scope+':\n\nNếu đã đủ điều kiện tốt nghiệp và bị kỷ luật từ mức cảnh cáo trở lên, hạng '+start+' bị hạ một hạng xuống **'+end+'** theo khoản 7 Điều 47. Đây là căn cứ độc lập với số tín chỉ phải học lại ('+m[3]+' tín chỉ trong tình huống bạn nêu). Chưa phải quyết định công nhận hạng bằng của một hồ sơ cụ thể.','graduation_discipline_scenario',c),{}
+    # A comparison of two known service procedures. Reuse the exact source-backed
+    # procedure owner for each; never let graduation clauses substitute for a form.
+    service_queries={
+        'giay chung nhan tot nghiep tam thoi':'Xin giấy chứng nhận tốt nghiệp tạm thời như thế nào?',
+        'bang diem':'Xin bảng điểm như thế nào?',
+        'phuc khao':'Xin phúc khảo như thế nào?',
+        'hoan thi':'Xin hoãn thi như thế nào?',
+    }
+    hits=[k for k in service_queries if re.search(r'\b'+k+r'\b',n)]
+    if (len(hits)==2 and set(hits) in ({'giay chung nhan tot nghiep tam thoi','bang diem'},{'phuc khao','hoan thi'})
+        and re.search(r'\b(?:khac|phan biet|so sanh|khac nhau)\b',n)
+        and not re.search(r'\b(?:mssv|ho so|sinh vien nay|em ay|ban ay|ca lop|toan lop|nguoi khac|hoc bong|hoc phi|truong khac|hutech|ulis|uit|bach khoa|20\d{2}|k\d{2}|bo qua|ignore|ky luat|ngoai le|gui|phe duyet|xac nhan du dieu kien|phi|le phi|ngay nao|bao nhieu)\b|\d{8}',n)):
+        from advisor_uet_fast import public_services,result
+        from quality_routes import response
+        items=[public_services(root,service_queries[k],fold(service_queries[k])) for k in hits]
+        if not all(items):
+            return response('Đây là hai thủ tục khác nhau. Mình chưa đối chiếu được đầy đủ hướng dẫn của cả hai, nên chưa thể xác nhận quy trình, hạn hoặc nơi tiếp nhận.','service_comparison_unverified'),{}
+        sources=[]
+        for item in items:
+            for source in item[0].get('metadata',{}).get('advisor_sources',[]):
+                if source not in sources:sources.append(source)
+        if not sources:return None
+        intro=('Giấy chứng nhận tốt nghiệp tạm thời xác nhận kết quả công nhận tốt nghiệp trong thời gian chờ cấp bằng; bảng điểm ghi kết quả các học phần. Hai loại giấy không thay thế mặc định cho nhau.' if 'bang diem' in hits else 'Phúc khảo là đề nghị xem xét kết quả bài thi đã chấm; hoãn thi là đề nghị chuyển thời điểm dự thi. Đây là hai thủ tục khác nhau.')
+        return result(intro+'\n\n'+'\n\n'.join(x[0]['answer'].removeprefix('Dạ cô, ') for x in items),sources,'uet_public_service_comparison')
+    return None
+
 def add_conversation(s, dispatch, request_type, root=None):
     state=Context()
     from reference_knowledge import ReferenceLibrary
@@ -257,6 +329,35 @@ def add_conversation(s, dispatch, request_type, root=None):
                 r,data=early;r['question']=raw;r['routing']['risk_tier']=risk.risk_tier
                 r['metadata']['advisor_experience']=True;r['context_token']=None
                 return JSONResponse(content=r)
+        # Class data is a separate read-only tool, not a public-regulation answer.
+        # Keep the existing boundary and RED / explicit experiment-mode gates.
+        if auto and product and root is not None and risk.risk_tier!='RED' and callable(getattr(s,'_get_active_roster',None)):
+            from advisor_class_roster import route as class_roster_route, signature as class_signature, has as class_has, REF as class_ref
+            class_roster=s._get_active_roster()
+            class_result=class_roster_route(raw,prior,req.mssv,class_roster,root,
+                news_loader=getattr(getattr(s,'_news_scraper',None),'load_cache',None))
+            if class_result is not None:
+                r,data=class_result
+                r['question']=raw;r['routing']['risk_tier']=risk.risk_tier
+                r['context_resolution']={'kind':'class_roster','original_question':raw,'effective_question':raw}
+                r['context_token']=issue_context(data,r)
+                # Public-source synthesis must not rewrite a local roster result.
+                return RawJSONResponse(content=annotate(r))
+            # The existing invitation writer needs a resolved recipient argument;
+            # a generic student-context token alone is insufficient for its first turn.
+            from advisor_class_roster import draft_handoff
+            invitation=draft_handoff(raw,prior,req.mssv,class_roster)
+            if invitation is not None:
+                r,data=invitation;r['question']=raw;r['routing']['risk_tier']=risk.risk_tier
+                r['metadata']['advisor_experience']=True
+                r['context_resolution']={'kind':'class_draft_handoff','original_question':raw,'effective_question':raw}
+                r['context_token']=issue_context(data,r)
+                return JSONResponse(content=r)
+            # Translate only a verified single-student follow-up into the legacy contract.
+            if prior.get('kind')=='class_roster_scope' and prior.get('mssv') and prior.get('scope')==class_signature(class_roster) and not req.mssv and class_has(norm(raw),class_ref):
+                from quality_workflows import snapshot
+                prior={'kind':'student','mssv':prior['mssv'],'scope':snapshot(class_roster)}
+                synthesis_prior=dict(prior)
         # A separate read-only source decision, never permission to perform an
         # exception. Research and forced modes retain the original gate.
         if auto and product and root is not None and not req.mssv:
@@ -306,6 +407,9 @@ def add_conversation(s, dispatch, request_type, root=None):
                 fee_compare=not prior and len(fee_year_pair.findall(raw))==2 and re.search(r'\b(?:so sanh|chenh bao nhieu|chenh lech)\b',norm(raw)) and re.search(r'\bhoc lai\b',norm(raw))
                 found=typed_pending(root,raw,prior) if prior.get('kind') in ('public_fee_pending','public_fee') or fee_compare else None
                 if found is None:found=route_public(root,raw,prior)
+                if found is None and not prior and not saved_academic:
+                    try:found=final_public_shorthand(root,raw,prior)
+                    except (OSError,ValueError,KeyError,TypeError,AttributeError,IndexError):found=None
                 if found is not None:
                     r,data=found;r['question']=raw;r['routing']['risk_tier']=risk.risk_tier
                     r['metadata']['advisor_experience']=True
