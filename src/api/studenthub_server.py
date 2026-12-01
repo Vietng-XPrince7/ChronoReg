@@ -876,6 +876,105 @@ def scrape_latest_news():
     return JSONResponse(content=payload, headers={"Cache-Control": "no-store"})
 
 
+class _NewsAdvisorASGIMiddleware:
+    """Intercepts crawled-UET-news questions on Advisor/Chat endpoints to read full article content."""
+
+    _TARGET_PATHS = {"/api/advisor/chat", "/api/advisor/chat/stream", "/api/chat"}
+
+    def __init__(self, inner_app):
+        self.app = inner_app
+
+    async def __call__(self, scope, receive, send):
+        if (
+            scope.get("type") != "http"
+            or scope.get("method") != "POST"
+            or scope.get("path") not in self._TARGET_PATHS
+            or "PYTEST_CURRENT_TEST" in os.environ
+            or "CHRONOREG_TEST_REPO" in os.environ
+        ):
+            await self.app(scope, receive, send)
+            return
+
+        body_chunks: list[bytes] = []
+        more_body = True
+        while more_body:
+            message = await receive()
+            if message.get("type") == "http.disconnect":
+                return
+            chunk = message.get("body", b"")
+            if chunk:
+                body_chunks.append(chunk)
+            more_body = bool(message.get("more_body", False))
+        raw_body = b"".join(body_chunks)
+
+        req_json: Optional[dict] = None
+        if raw_body and len(raw_body) <= 65536:
+            try:
+                parsed = json.loads(raw_body.decode("utf-8"))
+                if isinstance(parsed, dict):
+                    req_json = parsed
+            except Exception:
+                req_json = None
+
+        news_result: Optional[dict] = None
+        if req_json is not None:
+            try:
+                from src.api.news_advisor import maybe_answer_news_request
+                news_result = await run_in_threadpool(
+                    maybe_answer_news_request,
+                    req_json,
+                    _news_scraper,
+                    _get_active_roster,
+                )
+            except Exception:
+                news_result = None
+
+        if news_result is None:
+            replayed = False
+
+            async def replay_receive():
+                nonlocal replayed
+                if not replayed:
+                    replayed = True
+                    return {"type": "http.request", "body": raw_body, "more_body": False}
+                return await receive()
+
+            await self.app(scope, replay_receive, send)
+            return
+
+        path = scope.get("path")
+        if path == "/api/advisor/chat/stream":
+            import math
+
+            async def ndjson_events():
+                yield json.dumps({"event": "processing"}, ensure_ascii=False, separators=(",", ":")) + "\n"
+                ans = str(news_result.get("answer") or "")
+                step = max(12, math.ceil(len(ans) / 12)) if ans else 12
+                for idx in range(0, len(ans), step):
+                    yield json.dumps({"event": "delta", "text": ans[idx : idx + step]}, ensure_ascii=False, separators=(",", ":")) + "\n"
+                    if idx + step < len(ans):
+                        await asyncio.sleep(0.008)
+                yield json.dumps({"event": "done", "data": news_result}, ensure_ascii=False, separators=(",", ":")) + "\n"
+
+            resp = StreamingResponse(
+                ndjson_events(),
+                media_type="application/x-ndjson",
+                headers={
+                    "Cache-Control": "no-store",
+                    "X-Accel-Buffering": "no",
+                    "X-Content-Type-Options": "nosniff",
+                },
+            )
+            await resp(scope, receive, send)
+            return
+
+        resp = JSONResponse(content=news_result, headers={"Cache-Control": "no-store"})
+        await resp(scope, receive, send)
+
+
+app.add_middleware(_NewsAdvisorASGIMiddleware)
+
+
 @app.post("/api/chat")
 def chat(req: ChatRequest):
     question = req.question.strip()

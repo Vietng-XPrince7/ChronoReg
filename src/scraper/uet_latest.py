@@ -69,6 +69,53 @@ def _strip_html_tags(raw_html: str) -> str:
     return _clean_text(std_html.unescape(no_tags))
 
 
+def _html_to_structured_text(raw_html: str, max_chars: int = 5000) -> str:
+    """Convert WordPress post HTML into clean multi-paragraph text preserving lists and headings."""
+    if not raw_html:
+        return ""
+    text = re.sub(r"(?is)<(script|style)[^>]*>.*?</\1>", " ", raw_html)
+    text = re.sub(r"(?i)<br\s*/?>", "\n", text)
+    text = re.sub(r"(?i)</(p|div|h[1-6]|tr|blockquote|section)>", "\n", text)
+    text = re.sub(r"(?i)<li[^>]*>", "\n• ", text)
+    text = re.sub(r"(?i)</li>", "\n", text)
+    text = re.sub(r"<[^>]+>", " ", text)
+    text = std_html.unescape(text)
+    lines: list[str] = []
+    for raw_line in text.splitlines():
+        cleaned = re.sub(r"[ \t\r\f\v]+", " ", raw_line).strip()
+        if cleaned:
+            lines.append(cleaned)
+    joined = "\n".join(lines)
+    if len(joined) > max_chars:
+        joined = joined[: max_chars - 3].rstrip() + "..."
+    return joined
+
+
+def _extract_attachments(raw_html: str, article_url: str = "") -> list[dict[str, str]]:
+    """Extract linked documents/PDFs/decisions inside a UET post body."""
+    if not raw_html:
+        return []
+    attachments: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for m in re.finditer(r'(?is)<a\b[^>]*href=["\']([^"\']+)["\'][^>]*>(.*?)</a>', raw_html):
+        href = _clean_text(std_html.unescape(m.group(1)))
+        label = _strip_html_tags(m.group(2))
+        if not href or href.startswith("#") or href.startswith("javascript:"):
+            continue
+        if href.startswith("/"):
+            href = "https://uet.edu.vn" + href
+        if href == article_url or href in seen or _is_excluded_nav_url(href):
+            continue
+        seen.add(href)
+        attachments.append({
+            "label": label or Path(urlparse(href).path).name or "Tài liệu đính kèm",
+            "url": href,
+        })
+        if len(attachments) >= 8:
+            break
+    return attachments
+
+
 def _compute_signature(articles: list[dict[str, Any]]) -> str:
     basis = "|".join(
         f"{a.get('url', '')}::{a.get('title', '')}::{a.get('date', '')}"
@@ -103,6 +150,14 @@ def _parse_wp_rest_posts(items: Any) -> list[dict[str, str]]:
         if len(summary) > 260:
             summary = summary[:257].rstrip() + "..."
 
+        content_obj = post.get("content") or {}
+        raw_content_html = content_obj.get("rendered") if isinstance(content_obj, dict) else str(content_obj or "")
+        full_content = _html_to_structured_text(str(raw_content_html or ""), max_chars=5000)
+        attachments = _extract_attachments(str(raw_content_html or ""), article_url=href)
+        if not summary and full_content:
+            first_line = full_content.splitlines()[0]
+            summary = first_line[:257].rstrip() + "..." if len(first_line) > 260 else first_line
+
         raw_date = _clean_text(str(post.get("date") or ""))
         date_str = "Mới cập nhật"
         if raw_date:
@@ -130,13 +185,18 @@ def _parse_wp_rest_posts(items: Any) -> list[dict[str, str]]:
                     category = cat_names[0]
 
         seen.add(href)
-        out.append({
+        item_dict: dict[str, Any] = {
             "title": title,
             "date": date_str,
             "url": href,
             "summary": summary or f"Thông báo thuộc chuyên mục {category} từ cổng thông tin UET.",
             "category": category,
-        })
+        }
+        if full_content:
+            item_dict["content"] = full_content
+        if attachments:
+            item_dict["attachments"] = attachments
+        out.append(item_dict)
     return out
 
 _DEFAULT_HEADERS = {
@@ -332,9 +392,12 @@ class UETLatestNewsScraper:
         self.timeout = timeout
         self._http_client = http_client
         self._lock = threading.Lock()
+        self._mem_cache: Optional[dict[str, Any]] = None
 
     def load_cache(self) -> dict[str, Any]:
-        """Read cached articles from disk; return empty payload if missing or unreadable."""
+        """Read cached articles from memory or disk; return empty payload if missing or unreadable."""
+        if self._mem_cache and isinstance(self._mem_cache.get("articles"), list) and self._mem_cache["articles"]:
+            return dict(self._mem_cache)
         if self.cache_path.is_file():
             try:
                 data = json.loads(self.cache_path.read_text(encoding="utf-8"))
@@ -359,8 +422,14 @@ class UETLatestNewsScraper:
         }
 
     def save_cache(self, payload: dict[str, Any]) -> None:
-        self.cache_path.parent.mkdir(parents=True, exist_ok=True)
-        self.cache_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        try:
+            self.cache_path.parent.mkdir(parents=True, exist_ok=True)
+            serialized = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+            tmp_path = self.cache_path.with_suffix(self.cache_path.suffix + ".tmp")
+            tmp_path.write_text(serialized, encoding="utf-8")
+            tmp_path.replace(self.cache_path)
+        except OSError as exc:
+            log.warning("Could not persist UET news cache %s (returning in-memory data): %s", self.cache_path, exc)
 
     def scrape_latest(self, limit: int = 10) -> dict[str, Any]:
         """Fetch newest UET announcements (live WP REST feed + category page-1 HTML) and cache.

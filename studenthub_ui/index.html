@@ -1634,7 +1634,7 @@
     function askAiAboutNewsItem(btn) {
       const title = String(btn?.dataset?.title || '').trim();
       if (!title) return;
-      askAiAboutClass(`Dựa trên thông báo mới nhất vừa cào trên trang chủ UET về "${title}", có tin tức hay học bổng nào phù hợp để tôi nhắc các em trong lớp nộp hồ sơ không?`);
+      askAiAboutClass(`Phân tích chi tiết thông báo mới cào từ UET: "${title}" và gợi ý các việc cố vấn cần lưu ý hoặc nhắc sinh viên lớp K69-CNTT1.`);
     }
 
     function extractAdvisorInitials(name) {
