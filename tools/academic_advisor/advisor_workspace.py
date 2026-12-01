@@ -143,14 +143,167 @@ def install_workspace(app,roster_loader,root,*,path=None):
         return response({'revision':v,**store.list(s)})
     return store
 
-PAGE='''<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ChronoReg | Công việc cố vấn</title><style>
-*{box-sizing:border-box}body{margin:0;background:#f4f6f9;color:#18283a;font:15px/1.5 system-ui,sans-serif}header{background:#172c45;color:white;padding:18px 24px}header a{color:#dbeafe}main{max-width:1080px;margin:auto;padding:24px}h1{font-size:26px;margin:12px 0}h2{font-size:19px}p{margin:8px 0}.panel{background:white;border:1px solid #d8e0ea;padding:18px;margin:16px 0;border-radius:8px}.task{border-top:1px solid #e2e8f0;padding:14px 0}.muted{color:#536479;font-size:13px}.controls{display:flex;gap:10px;flex-wrap:wrap;align-items:center}button,select,input,textarea{font:inherit;padding:8px 10px;border:1px solid #b6c5d5;border-radius:5px;background:white;color:#172c45}button{background:#214b76;color:white;cursor:pointer}button:disabled{opacity:.5;cursor:wait}textarea{display:block;width:100%;margin:8px 0;min-height:65px}progress{width:100%;height:14px}#notice{color:#9b341c;white-space:pre-wrap}label{display:inline-flex;align-items:center;gap:6px}.tag{font-size:12px;color:#375477}a{color:inherit}
-</style><header><a href="/">← Trợ lý học tập</a> &nbsp; / &nbsp; Công việc cố vấn</header><main><h1>Kế hoạch hỗ trợ sinh viên</h1><p id="scope" class="muted"></p><p>Chỉ lưu trên máy này. Nguồn hồ sơ: dữ liệu mẫu. Không thay thế quyết định học vụ. Không nhập thông tin nhạy cảm vào ghi chú; không tự gửi tin nhắn.</p><div id="notice" role="status"></div><section class="panel"><h2>Tạo kế hoạch đề xuất</h2><div class="controls"><label>Mục tiêu <select id="goal"><option value="graduation">Tốt nghiệp đúng hạn</option><option value="improvement">Cải thiện học tập</option><option value="daily">Ưu tiên hỗ trợ</option></select></label><label>Khoảng thời gian (ngày) <input id="days" type="number" min="1" max="90" value="14"></label><button id="preview">Xem đề xuất</button></div><div id="draft"></div></section><section id="plans"></section><p class="muted">Mỗi mục tiêu có một kế hoạch trên mỗi ảnh chụp hồ sơ. Khi dữ liệu đổi, kế hoạch cũ được cách ly; chưa hỗ trợ chuyển kế hoạch sang hồ sơ mới.</p></main><script>
+PAGE='''<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ChronoReg | Lịch công việc cố vấn</title><style>
+:root{--paper:#EDEEEA;--surface:#F7F8F5;--pure:#FFFFFF;--ink:#15201C;--muted:#535E59;--border:#D2D6CE;--border-strong:#B8BEB4;--accent:#8A6A2F;--accent-ink:#6D5221;--accent-soft:#F3EEE2;--ok:#3B6B52;--ok-bg:#EDF3EF;--warn:#9C6B2E;--warn-ink:#7E541F;--warn-bg:#F6F0E6;--danger:#8C3A32;--danger-bg:#F6ECEA}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:14px/1.5 "IBM Plex Sans","Segoe UI",system-ui,sans-serif}
+header{background:var(--ink);color:#F2F4F0;padding:14px 24px;display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:2px solid var(--accent)}
+header a{color:#D1B172;text-decoration:none;font-weight:600}
+header a:hover{text-decoration:underline}
+main{max-width:1280px;margin:0 auto;padding:20px 24px 36px}
+h1{font-size:23px;margin:6px 0 4px;font-weight:700;letter-spacing:-0.01em}
+h2{font-size:17.5px;margin:0 0 8px;font-weight:700}
+p{margin:6px 0}
+.muted{color:var(--muted);font-size:12.5px}
+.mono{font-family:ui-monospace,Consolas,monospace;font-variant-numeric:tabular-nums}
+.panel{background:var(--pure);border:1px solid var(--border);border-radius:4px;padding:16px 18px;margin:14px 0}
+.panel-top{border-top:3px solid var(--ink)}
+.controls{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:10px 12px;background:var(--surface);border:1px solid var(--border);border-radius:4px;margin:12px 0}
+.toolbar label{font-size:12.5px;color:var(--ink);font-weight:500}
+.toolbar input[type="search"]{min-width:210px}
+button,select,input,textarea{font:inherit;padding:6px 9px;border:1px solid var(--border-strong);border-radius:4px;background:var(--pure);color:var(--ink)}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button{background:var(--ink);color:var(--surface);border-color:var(--ink);font-weight:600;font-size:12.5px;cursor:pointer;white-space:nowrap}
+button:hover{background:#23332D}
+button.btn-sec{background:var(--pure);color:var(--ink);border-color:var(--border-strong);font-weight:500}
+button.btn-sec:hover{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-ink)}
+button:disabled{opacity:.55;cursor:wait}
+label{display:inline-flex;align-items:center;gap:6px}
+#notice{color:var(--danger);font-weight:600;white-space:pre-wrap;margin:8px 0}
+#notice.ok{color:var(--ok)}
+.summary-strip{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid var(--border);border-radius:4px;background:var(--surface);margin:10px 0}
+.summary-cell{padding:10px 14px;border-right:1px solid var(--border)}
+.summary-cell:last-child{border-right:0}
+.summary-cell span{display:block;font-size:11.5px;color:var(--muted)}
+.summary-cell strong{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
+progress{width:100%;height:8px;accent-color:var(--ok);margin-bottom:8px}
+.table-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:4px;background:var(--pure)}
+table.sched{width:100%;border-collapse:collapse;font-size:13px;min-width:960px}
+table.sched th{background:var(--surface);text-align:left;padding:9px 10px;font-size:12px;font-weight:600;color:var(--ink);border-bottom:1px solid var(--border-strong);white-space:nowrap}
+table.sched td{padding:10px;border-bottom:1px solid var(--border);vertical-align:top}
+table.sched tbody tr{border-left:3px solid var(--border-strong)}
+table.sched tbody tr.p1{border-left-color:var(--danger)}
+table.sched tbody tr.p2{border-left-color:var(--accent)}
+table.sched tbody tr.p3{border-left-color:var(--border-strong)}
+table.sched tbody tr.is-done{border-left-color:var(--ok);background:#FAFBF9}
+table.sched tbody tr.is-overdue:not(.is-done){background:#FDF8F7}
+table.sched tbody tr:hover td{background:var(--surface)}
+.date-main{font-weight:600;white-space:nowrap;font-size:13px}
+.date-sub{font-size:11.5px;color:var(--muted);margin-top:2px;white-space:nowrap}
+.date-sub.overdue{color:var(--danger);font-weight:600}
+.date-sub.soon{color:var(--warn-ink);font-weight:600}
+.date-sub.done{color:var(--ok)}
+.prio-tag{display:inline-block;font-size:11.5px;font-weight:600;padding:2px 6px;border-radius:3px;white-space:nowrap}
+.prio-1{color:var(--danger);background:var(--danger-bg)}
+.prio-2{color:var(--accent-ink);background:var(--accent-soft)}
+.prio-3{color:var(--muted);background:var(--surface)}
+.task-title{font-weight:600;color:var(--ink);margin-bottom:2px}
+.task-owner{font-size:12px;color:var(--muted)}
+.task-crit{font-size:12.5px;color:#2D3833;line-height:1.45;min-width:220px}
+.cell-stack{display:flex;flex-direction:column;gap:6px}
+.cell-stack select,.cell-stack input[type="date"]{width:100%;font-size:12.5px;padding:5px 7px}
+textarea.note-box{width:100%;min-width:200px;min-height:54px;font-size:12.5px;padding:6px 8px;resize:vertical}
+.row-actions{display:flex;gap:6px;align-items:center;margin-top:6px;flex-wrap:wrap}
+details.hist{margin-top:6px;font-size:12px}
+details.hist summary{cursor:pointer;color:var(--accent-ink);font-weight:500}
+details.hist p{margin:3px 0;color:var(--muted);font-size:11.5px}
+.empty-row{text-align:center;padding:22px;color:var(--muted)}
+@media (max-width:860px){main{padding:14px}.summary-strip{grid-template-columns:repeat(2,1fr)}.summary-cell:nth-child(2n){border-right:0}.summary-cell:nth-child(-n+2){border-bottom:1px solid var(--border)}}
+</style><header><div><a href="/">← Trợ lý học tập</a> &nbsp;/&nbsp; Lịch công việc cố vấn</div><span class="mono" style="font-size:12px;color:#B6C0BB">Lịch theo ngày/tháng/năm</span></header><main><h1>Bảng lịch kế hoạch hỗ trợ sinh viên</h1><p id="scope" class="muted"></p><p class="muted">Chỉ lưu cục bộ trên máy này. Nguồn hồ sơ: dữ liệu mẫu. Không thay thế quyết định học vụ; không nhập thông tin nhạy cảm vào ghi chú; không tự gửi tin nhắn.</p><div id="notice" role="status"></div><section class="panel panel-top"><h2>Tạo lịch kế hoạch đề xuất</h2><div class="controls"><label>Mục tiêu <select id="goal"><option value="graduation">Tốt nghiệp đúng hạn</option><option value="improvement">Cải thiện học tập</option><option value="daily">Ưu tiên hỗ trợ</option></select></label><label>Khoảng thời gian (ngày) <input id="days" type="number" min="1" max="90" value="14"></label><button id="preview">Xem đề xuất</button></div><div id="draft"></div></section><section id="plans"></section><p class="muted">Mỗi mục tiêu có một kế hoạch trên mỗi ảnh chụp hồ sơ. Khi dữ liệu đổi, kế hoạch cũ được cách ly.</p></main><script>
 const token='__WORKSPACE_TOKEN__', base='/api/advisor/workspace';let scope=null;const $=id=>document.getElementById(id);const el=(tag,text,parent,cls)=>{const x=document.createElement(tag);if(text!==null)x.textContent=text;if(cls)x.className=cls;if(parent)parent.append(x);return x};
+const STATUS_LABELS={todo:'Chưa làm',doing:'Đang làm',blocked:'Có trở ngại',done:'Hoàn thành'};
+const STATUS_RANK={todo:0,doing:1,blocked:2,done:3};
+const PRIO_LABELS={1:'P1 Khẩn',2:'P2 Chuẩn',3:'P3 Định kỳ'};
+const DAY_NAMES=['CN','T2','T3','T4','T5','T6','T7'];
+function todayIso(){return new Date().toLocaleDateString('sv-SE')}
+function fmtDateVN(iso){if(!iso||!/^\d{4}-\d{2}-\d{2}$/.test(iso))return iso||'—';const [y,m,d]=iso.split('-');const dt=new Date(Number(y),Number(m)-1,Number(d));return DAY_NAMES[dt.getDay()]+', '+d+'/'+m+'/'+y}
+function dueMeta(iso,status){if(status==='done')return{text:'Đã hoàn thành',cls:'done',overdue:false};if(!iso)return{text:'',cls:'',overdue:false};const t=todayIso();const d1=new Date(t+'T00:00:00'),d2=new Date(iso+'T00:00:00');const diff=Math.round((d2-d1)/86400000);if(diff<0)return{text:'Quá hạn '+Math.abs(diff)+' ngày',cls:'overdue',overdue:true};if(diff===0)return{text:'Đến hạn hôm nay',cls:'soon',overdue:false};if(diff<=2)return{text:'Còn '+diff+' ngày',cls:'soon',overdue:false};return{text:'Còn '+diff+' ngày',cls:'',overdue:false}}
+function setNotice(msg,isOk=false){const n=$('notice');n.textContent=msg||'';n.className=isOk?'ok':''}
 async function api(suffix='',body){const r=await fetch(base+suffix,{method:body?'POST':'GET',headers:{'Content-Type':'application/json','X-Advisor-Workspace':token},body:body?JSON.stringify(body):undefined,cache:'no-store'});const d=await r.json();if(!r.ok)throw Error(typeof d.detail==='string'?d.detail:'Dữ liệu không hợp lệ.');return d}
-async function act(button,fn){button.disabled=true;$('notice').textContent='';try{await fn()}catch(e){$('notice').textContent=e.message}finally{button.disabled=false}}
-function taskSummary(t,root){el('strong',t.title,root);el('p','Phụ trách: '+t.owner+' · Mốc đề xuất: '+t.due,root,'muted');el('p',t.criterion,root)}
-function render(d){const root=$('plans');root.replaceChildren();if(d.other_snapshot_plan_count)el('p',d.other_snapshot_plan_count+' kế hoạch thuộc ảnh chụp hồ sơ khác đang được cách ly.',root,'muted');if(!d.plans.length)el('p','Chưa có kế hoạch đã xác nhận.',root);for(const p of d.plans){const panel=el('article',null,root,'panel');el('h2',p.label,panel);el('p',p.completed+'/'+p.total+' công việc do cố vấn xác nhận hoàn thành',panel);const bar=el('progress',null,panel);bar.max=p.total;bar.value=p.completed;for(const t of p.tasks){const task=el('div',null,panel,'task');taskSummary(t,task);if(t.status!=='done'&&t.due<new Date().toLocaleDateString('sv-SE'))el('p','Đã qua mốc đề xuất — rà lại kế hoạch.',task,'tag');const controls=el('div',null,task,'controls');const lab=el('label','Trạng thái ',controls);const select=el('select',null,lab);for(const [v,label] of Object.entries({todo:'Chưa làm',doing:'Đang làm',blocked:'Có trở ngại',done:'Hoàn thành'})){const o=el('option',label,select);o.value=v}select.value=t.status;const dl=el('label','Mốc gặp lại ',controls);const review=el('input',null,dl);review.type='date';review.value=t.review||'';const note=el('textarea',null,task);note.value=t.note;note.maxLength=1000;note.placeholder='Kết quả hoặc trở ngại (bắt buộc khi hoàn thành/bị chặn)';note.setAttribute('aria-label','Ghi nhận công việc');const save=el('button','Lưu cập nhật',task);save.onclick=()=>act(save,async()=>{await api('/update',{scope,task_id:t.id,revision:t.revision,status:select.value,note:note.value,review:review.value||null});await load();$('notice').textContent='Đã lưu cập nhật.'});if(t.history.length){const details=el('details',null,task);el('summary','Lịch sử cập nhật (tối đa 20 lần gần nhất)',details);for(const h of t.history){el('p',h.at+' · '+({todo:'Chưa làm',doing:'Đang làm',blocked:'Có trở ngại',done:'Hoàn thành'}[h.status]||h.status)+' — '+(h.note||'Không có ghi chú'),details,'muted')}}}}}
-async function load(){const d=await api();scope=d.scope;$('scope').textContent='Lớp '+d.class_label+' · '+(d.semester||'Kỳ chưa xác định');render(d)}
-$('preview').onclick=()=>act($('preview'),async()=>{const goal=$('goal').value,days=Number($('days').value);const d=await api('/preview',{scope,goal,days});const root=$('draft');root.replaceChildren();el('h2',d.label+' — bản nháp',root);el('p',d.disclaimer,root,'muted');el('p',d.tasks.length+' công việc đề xuất; chưa lưu.',root);for(const t of d.tasks)taskSummary(t,el('div',null,root,'task'));const confirm=el('button','Xác nhận lưu kế hoạch',root);confirm.onclick=()=>act(confirm,async()=>{const r=await api('/confirm',{scope:d.scope,goal:d.goal,days:d.days,as_of:d.as_of,preview_hash:d.preview_hash,confirmation:true});root.replaceChildren();await load();$('notice').textContent=r.created?'Đã lưu kế hoạch.':'Đã có kế hoạch cho mục tiêu này; giữ nguyên tiến độ.'})});load().catch(e=>$('notice').textContent=e.message);
+async function act(button,fn){button.disabled=true;setNotice('');try{await fn()}catch(e){setNotice(e.message,false)}finally{button.disabled=false}}
+function sortTasks(list,mode){const arr=[...list];arr.sort((a,b)=>{if(mode==='due_desc')return (b.due||'').localeCompare(a.due||'')||(a.priority-b.priority);if(mode==='prio_asc')return (a.priority-b.priority)||(a.due||'').localeCompare(b.due||'');if(mode==='status_asc')return ((STATUS_RANK[a.status]??9)-(STATUS_RANK[b.status]??9))||(a.due||'').localeCompare(b.due||'');if(mode==='review_asc'){const ra=a.review||'9999-12-31',rb=b.review||'9999-12-31';return ra.localeCompare(rb)||(a.due||'').localeCompare(b.due||'')}return (a.due||'').localeCompare(b.due||'')||(a.priority-b.priority)});return arr}
+function buildDraftTable(d,root){
+  const wrap=el('div',null,root,'table-wrap');const tbl=el('table',null,wrap,'sched');
+  const thead=el('thead',null,tbl);const hr=el('tr',null,thead);
+  for(const h of ['Ngày dự kiến','Ưu tiên','Công việc & đối tượng','Yêu cầu cần thực hiện'])el('th',h,hr);
+  const tbody=el('tbody',null,tbl);
+  const sorted=sortTasks(d.tasks,'due_asc');
+  for(const t of sorted){
+    const tr=el('tr',null,tbody,'p'+(t.priority||2));
+    const tdDate=el('td',null,tr);el('div',fmtDateVN(t.due),tdDate,'date-main mono');const meta=dueMeta(t.due,'todo');el('div',meta.text,tdDate,'date-sub '+meta.cls);
+    const tdPrio=el('td',null,tr);el('span',PRIO_LABELS[t.priority]||'P2 Chuẩn',tdPrio,'prio-tag prio-'+(t.priority||2));
+    const tdTitle=el('td',null,tr);el('div',t.title,tdTitle,'task-title');el('div','Phụ trách: '+t.owner+(t.student_id?' | MSSV: '+t.student_id:''),tdTitle,'task-owner');
+    const tdCrit=el('td',null,tr);el('div',t.criterion,tdCrit,'task-crit');
+  }
+}
+function render(d){
+  const root=$('plans');root.replaceChildren();
+  if(d.other_snapshot_plan_count)el('p',d.other_snapshot_plan_count+' kế hoạch thuộc ảnh chụp hồ sơ khác đang được cách ly.',root,'muted');
+  if(!d.plans.length){el('p','Chưa có kế hoạch đã xác nhận. Hãy bấm "Xem đề xuất" ở trên để lập bảng lịch.',root,'muted');return}
+  for(const p of d.plans){
+    const panel=el('article',null,root,'panel');
+    el('h2',p.label,panel);
+    const strip=el('div',null,panel,'summary-strip');
+    const today=todayIso();
+    const p1Count=p.tasks.filter(t=>t.priority===1&&t.status!=='done').length;
+    const overdueCount=p.tasks.filter(t=>t.status!=='done'&&t.due&&t.due<today).length;
+    for(const [lbl,val] of [['Tổng công việc',p.total],['Đã hoàn thành',p.completed+'/'+p.total],['Việc khẩn (P1)',p1Count],['Quá hạn',overdueCount]]){
+      const c=el('div',null,strip,'summary-cell');el('span',lbl,c);el('strong',String(val),c);
+    }
+    const bar=el('progress',null,panel);bar.max=p.total;bar.value=p.completed;
+    const tb=el('div',null,panel,'toolbar');
+    const lSort=el('label','Sắp xếp ',tb);const selSort=el('select',null,lSort);
+    for(const [k,v] of [['due_asc','Ngày đến hạn (gần nhất trước)'],['due_desc','Ngày đến hạn (xa nhất trước)'],['prio_asc','Ưu tiên (P1 → P3)'],['status_asc','Trạng thái công việc'],['review_asc','Ngày gặp lại']])el('option',v,selSort).value=k;
+    const lSt=el('label','Trạng thái ',tb);const selSt=el('select',null,lSt);
+    for(const [k,v] of [['all','Tất cả'],['todo','Chưa làm'],['doing','Đang làm'],['blocked','Có trở ngại'],['done','Hoàn thành'],['overdue','Quá hạn']])el('option',v,selSt).value=k;
+    const lPr=el('label','Mức ưu tiên ',tb);const selPr=el('select',null,lPr);
+    for(const [k,v] of [['all','Tất cả mức'],['1','P1 Khẩn'],['2','P2 Chuẩn'],['3','P3 Định kỳ']])el('option',v,selPr).value=k;
+    const lQ=el('label','Tìm ',tb);const qIn=el('input',null,lQ);qIn.type='search';qIn.placeholder='MSSV, công việc, yêu cầu...';
+    const wrap=el('div',null,panel,'table-wrap');const tbl=el('table',null,wrap,'sched');
+    const thead=el('thead',null,tbl);const hr=el('tr',null,thead);
+    for(const h of ['Ngày / Tháng / Năm','Ưu tiên','Công việc & phụ trách','Yêu cầu thực hiện','Trạng thái & gặp lại','Ghi nhận kết quả & lưu'])el('th',h,hr);
+    const tbody=el('tbody',null,tbl);
+    function drawRows(){
+      tbody.replaceChildren();
+      const q=(qIn.value||'').trim().toLowerCase(),stF=selSt.value,prF=selPr.value;
+      let rows=sortTasks(p.tasks,selSort.value).filter(t=>{
+        if(stF==='overdue'){if(!(t.status!=='done'&&t.due&&t.due<today))return false}
+        else if(stF!=='all'&&t.status!==stF)return false;
+        if(prF!=='all'&&String(t.priority)!==prF)return false;
+        if(q){const hay=(t.title+' '+t.criterion+' '+t.owner+' '+(t.student_id||'')+' '+(t.note||'')).toLowerCase();if(!hay.includes(q))return false}
+        return true;
+      });
+      if(!rows.length){const tr=el('tr',null,tbody);const td=el('td','Không có công việc nào khớp bộ lọc hiện tại.',tr,'empty-row');td.colSpan=6;return}
+      for(const t of rows){
+        const meta=dueMeta(t.due,t.status);
+        const cls=['p'+(t.priority||2)];if(t.status==='done')cls.push('is-done');if(meta.overdue)cls.push('is-overdue');
+        const tr=el('tr',null,tbody,cls.join(' '));
+        const tdDate=el('td',null,tr);el('div',fmtDateVN(t.due),tdDate,'date-main mono');el('div',meta.text,tdDate,'date-sub '+meta.cls);
+        if(t.review)el('div','Gặp lại: '+fmtDateVN(t.review),tdDate,'date-sub mono');
+        const tdPrio=el('td',null,tr);el('span',PRIO_LABELS[t.priority]||'P2 Chuẩn',tdPrio,'prio-tag prio-'+(t.priority||2));
+        const tdTask=el('td',null,tr);el('div',t.title,tdTask,'task-title');el('div','Phụ trách: '+t.owner,tdTask,'task-owner');
+        if(t.student_id)el('div','MSSV: '+t.student_id,tdTask,'task-owner mono');
+        const tdCrit=el('td',null,tr);el('div',t.criterion,tdCrit,'task-crit');
+        const tdCtrl=el('td',null,tr);const stack=el('div',null,tdCtrl,'cell-stack');
+        const select=el('select',null,stack);select.setAttribute('aria-label','Trạng thái công việc');
+        for(const [v,lbl] of Object.entries(STATUS_LABELS)){const o=el('option',lbl,select);o.value=v}
+        select.value=t.status;
+        const review=el('input',null,stack);review.type='date';review.value=t.review||'';review.title='Mốc gặp lại';review.setAttribute('aria-label','Mốc gặp lại');
+        const tdNote=el('td',null,tr);const note=el('textarea',null,tdNote,'note-box');note.value=t.note;note.maxLength=1000;note.placeholder='Kết quả hoặc trở ngại (bắt buộc khi hoàn thành/bị chặn)';note.setAttribute('aria-label','Ghi nhận công việc');
+        const actRow=el('div',null,tdNote,'row-actions');
+        const save=el('button','Lưu cập nhật',actRow);
+        save.onclick=()=>act(save,async()=>{await api('/update',{scope,task_id:t.id,revision:t.revision,status:select.value,note:note.value,review:review.value||null});await load();setNotice('Đã lưu cập nhật.',true)});
+        if(t.history.length){
+          const details=el('details',null,tdNote,'hist');el('summary','Lịch sử ('+t.history.length+')',details);
+          for(const h of t.history)el('p',h.at+' — '+(STATUS_LABELS[h.status]||h.status)+': '+(h.note||'Không có ghi chú'),details);
+        }
+      }
+    }
+    selSort.onchange=drawRows;selSt.onchange=drawRows;selPr.onchange=drawRows;qIn.oninput=drawRows;
+    drawRows();
+  }
+}
+async function load(){const d=await api();scope=d.scope;$('scope').textContent='Lớp '+d.class_label+' | '+(d.semester||'Kỳ chưa xác định');render(d)}
+$('preview').onclick=()=>act($('preview'),async()=>{const goal=$('goal').value,days=Number($('days').value);const d=await api('/preview',{scope,goal,days});const root=$('draft');root.replaceChildren();el('h2',d.label+' — bản nháp lịch ('+d.tasks.length+' đầu việc)',root);el('p',d.disclaimer,root,'muted');buildDraftTable(d,root);const row=el('div',null,root,'row-actions');row.style.marginTop='10px';const confirm=el('button','Xác nhận lưu lịch kế hoạch',row);confirm.onclick=()=>act(confirm,async()=>{const r=await api('/confirm',{scope:d.scope,goal:d.goal,days:d.days,as_of:d.as_of,preview_hash:d.preview_hash,confirmation:true});root.replaceChildren();await load();setNotice(r.created?'Đã lưu kế hoạch vào bảng lịch.':'Đã có kế hoạch cho mục tiêu này; giữ nguyên tiến độ.',true)})});load().catch(e=>setNotice(e.message,false));
 </script></html>'''
