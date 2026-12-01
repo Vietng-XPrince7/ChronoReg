@@ -310,6 +310,25 @@
       font-weight: 600;
     }
 
+    .btn-benchmark-hero {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--accent);
+      background: var(--ink);
+      color: var(--surface);
+      font-size: 12px;
+      font-weight: 600;
+      transition: background 0.14s ease, border-color 0.14s ease;
+      white-space: nowrap;
+    }
+    .btn-benchmark-hero:hover {
+      background: #23332D;
+      border-color: var(--accent-brass-light);
+    }
+
     /* Crisp Official Buttons (No SaaS Gradients) */
     .btn-outline {
       display: inline-flex;
@@ -956,33 +975,175 @@
     .tel-row span { color: var(--ink-muted); }
     .tel-row strong { color: var(--ink); text-align: right; font-weight: 600; }
 
-    /* Modal */
+    /* Modal (Extra-Large 4-Tab Benchmark & Research Analysis) */
     .modal-overlay {
       position: fixed;
       inset: 0;
-      background: rgba(21, 32, 28, 0.55);
+      background: rgba(21, 32, 28, 0.58);
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 20px;
+      padding: 16px;
       z-index: 50;
     }
     .modal-overlay.hidden { display: none; }
     .modal-card {
-      width: min(820px, 95vw);
+      width: 94vw;
+      max-width: 1200px;
+      max-height: 90vh;
+      display: flex;
+      flex-direction: column;
       background: var(--surface-pure);
       border-radius: var(--radius-sm);
-      box-shadow: 0 12px 32px rgba(21, 32, 28, 0.18);
+      box-shadow: 0 14px 36px rgba(21, 32, 28, 0.22);
       border: 1px solid var(--border-strong);
       overflow: hidden;
     }
-    .modal-head { padding: 15px 20px; border-bottom: 1px solid var(--border); background: var(--surface); display: flex; justify-content: space-between; align-items: center; }
-    .modal-head h2 { font-family: var(--font-serif); margin: 0; font-size: 17px; font-weight: 600; color: var(--ink); }
-    .modal-body { padding: 18px 20px; overflow-x: auto; }
-    .bench-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-    .bench-table th { background: var(--surface); text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--border-strong); font-size: 12px; color: var(--ink-secondary); }
-    .bench-table td { padding: 9px 12px; border-bottom: 1px solid var(--border); }
-    .modal-foot { padding: 12px 20px; border-top: 1px solid var(--border); display: flex; justify-content: flex-end; background: var(--surface); }
+    .modal-head {
+      padding: 14px 20px;
+      border-bottom: 1px solid var(--border);
+      background: var(--ink);
+      color: var(--spine-text);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+    .modal-head h2 {
+      font-family: var(--font-serif);
+      margin: 0;
+      font-size: 18px;
+      font-weight: 600;
+      color: var(--spine-text);
+    }
+    .modal-head-sub { font-size: 11.5px; color: var(--spine-muted); margin-top: 2px; }
+    .modal-head .btn-outline {
+      background: var(--spine-elevated);
+      color: var(--spine-text);
+      border-color: var(--spine-border);
+    }
+    .modal-head .btn-outline:hover {
+      border-color: var(--accent-brass-light);
+      color: var(--accent-brass-light);
+      background: var(--spine-bg);
+    }
+    .modal-tabs {
+      display: flex;
+      gap: 4px;
+      padding: 8px 20px 0;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      overflow-x: auto;
+      flex-shrink: 0;
+    }
+    .modal-tab-btn {
+      padding: 9px 14px;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--ink-secondary);
+      border-bottom: 2px solid transparent;
+      white-space: nowrap;
+      transition: color 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+    }
+    .modal-tab-btn:hover { color: var(--ink); background: var(--paper); }
+    .modal-tab-btn.active {
+      color: var(--ink);
+      font-weight: 700;
+      border-bottom-color: var(--accent);
+      background: var(--surface-pure);
+    }
+    .modal-body {
+      padding: 18px 22px;
+      overflow-y: auto;
+      flex: 1;
+      min-height: 0;
+      background: var(--paper);
+    }
+    .modal-tab-pane { display: none; }
+    .modal-tab-pane.active { display: flex; flex-direction: column; gap: 14px; }
+    .bm-kpi-strip {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      background: var(--surface-pure);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+    }
+    .bm-kpi-cell { padding: 12px 15px; border-right: 1px solid var(--border); }
+    .bm-kpi-cell:last-child { border-right: 0; }
+    .bm-kpi-val {
+      font-family: var(--font-serif);
+      font-variant-numeric: tabular-nums;
+      font-size: 26px;
+      font-weight: 700;
+      line-height: 1.15;
+    }
+    .bm-kpi-lbl { font-size: 12px; font-weight: 600; color: var(--ink); margin-top: 3px; }
+    .bm-kpi-sub { font-size: 11px; color: var(--ink-muted); margin-top: 2px; line-height: 1.35; }
+    .bm-card {
+      background: var(--surface-pure);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 14px 16px;
+    }
+    .bm-card h3 {
+      font-family: var(--font-serif);
+      margin: 0 0 8px;
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+    .bm-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    .bm-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+    .bm-callout {
+      padding: 11px 14px;
+      border: 1px solid var(--accent-border);
+      border-left: 3px solid var(--accent);
+      background: var(--accent-soft);
+      border-radius: var(--radius-xs);
+      font-size: 12.5px;
+      color: var(--ink);
+      line-height: 1.55;
+    }
+    .bm-svg-wrap { width: 100%; overflow-x: auto; }
+    .bm-svg-wrap svg { display: block; width: 100%; height: auto; }
+    .bm-flow-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+    .bm-flow-col {
+      background: var(--surface-pure);
+      border: 1px solid var(--border);
+      border-top: 3px solid var(--ink);
+      border-radius: var(--radius-sm);
+      padding: 12px 14px;
+      font-size: 12.5px;
+    }
+    .bm-flow-col.rag { border-top-color: var(--status-ok); }
+    .bm-flow-col.lora { border-top-color: var(--accent); }
+    .bm-flow-col.hybrid { border-top-color: var(--ink); }
+    .bm-flow-col h4 { font-family: var(--font-serif); margin: 0 0 6px; font-size: 14px; font-weight: 600; }
+    .bm-flow-col ul { margin: 6px 0 0; padding-left: 16px; color: var(--ink-secondary); line-height: 1.5; }
+    .gate-card {
+      background: var(--surface-pure);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--status-ok);
+      border-radius: var(--radius-sm);
+      padding: 11px 13px;
+      font-size: 12px;
+    }
+    .gate-card.yellow { border-left-color: var(--status-warn); background: var(--status-warn-bg); }
+    .gate-card.red { border-left-color: var(--status-danger); background: var(--status-danger-bg); }
+    .gate-card.green { border-left-color: var(--status-ok); background: var(--status-ok-bg); }
+    .gate-card strong { display: block; font-size: 12.5px; margin-bottom: 3px; }
+    .bench-table { width: 100%; border-collapse: collapse; font-size: 12.5px; background: var(--surface-pure); }
+    .bench-table th { background: var(--surface); text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border-strong); font-size: 11.5px; color: var(--ink-secondary); white-space: nowrap; }
+    .bench-table td { padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    .bench-table th.num, .bench-table td.num { text-align: right; }
+    .modal-foot { padding: 10px 20px; border-top: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; gap: 10px; background: var(--surface); flex-shrink: 0; font-size: 11.5px; color: var(--ink-muted); }
+    @media (max-width: 960px) {
+      .bm-kpi-strip { grid-template-columns: repeat(2, 1fr); }
+      .bm-kpi-cell:nth-child(2n) { border-right: 0; }
+      .bm-kpi-cell:nth-child(-n+2) { border-bottom: 1px solid var(--border); }
+      .bm-grid-2, .bm-grid-3, .bm-flow-grid { grid-template-columns: 1fr; }
+    }
 
     @media (max-width: 1360px) {
       .topbar { flex-wrap: wrap; }
@@ -1097,18 +1258,17 @@
           <span class="topbar-class-chip mono" id="topbarClassChip">K69-CNTT1 | 30 SV</span>
         </div>
         <div class="topbar-controls">
-          <div class="segmented-pill" role="group" aria-label="Chọn mô hình">
+          <div class="segmented-pill" role="group" aria-label="Chọn mô hình" hidden style="display:none !important;" aria-hidden="true">
             <button type="button" id="btnModeAuto" class="active" onclick="setEngineMode('auto')">Auto Router</button>
-            <button type="button" id="btnModeLora" onclick="setEngineMode('continual_lora')">LoRA 3B</button>
+            <button type="button" id="btnModeLora" onclick="setEngineMode('continual_lora')">LoRA&nbsp;3B</button>
             <button type="button" id="btnModeRag" onclick="setEngineMode('chrono_rag')">Chrono-RAG 3B</button>
           </div>
-          <button type="button" class="btn-outline" onclick="openBenchmarkModal()">
-            <i data-lucide="bar-chart-3" style="width:14px;height:14px;"></i>
-            <span>Benchmark (90 câu)</span>
+          <button type="button" class="btn-benchmark-hero" id="btnOpenBenchmark" onclick="openBenchmarkModal()">
+            <span>Benchmark &amp; Phân tích LoRA vs. RAG</span>
           </button>
-          <div class="health-pill" id="llmHealthPill" title="Trạng thái hạ tầng suy luận mô hình 3B">
+          <div class="health-pill" id="llmHealthPill" title="Trạng thái hạ tầng suy luận mô hình">
             <span class="health-dot fallback" id="llmHealthDot"></span>
-            <span id="llmHealthText">Cached / Extractive Mode</span>
+            <span id="llmHealthText">Cached / Extractive</span>
           </div>
         </div>
       </header>
@@ -1138,8 +1298,8 @@
                   <span>Tính toán chính xác GPA, CPA, ĐRL, học vượt &amp; cảnh báo học vụ trước khi sinh câu trả lời.</span>
                 </div>
                 <div class="welcome-mini">
-                  <strong>Chrono-RAG vs LoRA 3B</strong>
-                  <span>Khóa năm học 2021–2026 qua SHA-256 Registry hoặc tư vấn quy trình từ LoRA 3B.</span>
+                  <strong>Định tuyến Lai: Chrono-RAG &amp; LoRA</strong>
+                  <span>Tự động phân loại câu hỏi: khóa số liệu bằng Chrono-RAG, tối ưu văn phong &amp; quy trình bằng Continual LoRA.</span>
                 </div>
                 <div class="welcome-mini">
                   <strong>Cổng An toàn 3 Tầng</strong>
@@ -1311,35 +1471,299 @@
     </aside>
   </div>
 
-  <!-- BENCHMARK MODAL -->
-  <div id="benchmarkModal" class="modal-overlay hidden" role="dialog" aria-modal="true" onclick="if(event.target===this) closeBenchmarkModal()">
+  <!-- EXTRA-LARGE 4-TAB BENCHMARK & ANALYSIS MODAL -->
+  <div id="benchmarkModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="benchmarkModalTitle" onclick="if(event.target===this) closeBenchmarkModal()">
     <div class="modal-card">
       <div class="modal-head">
-        <h2>So sánh Benchmark Hệ thống (90 Câu hỏi Chuẩn hóa UET)</h2>
-        <button type="button" class="btn-outline" onclick="closeBenchmarkModal()">Đóng</button>
+        <div>
+          <h2 id="benchmarkModalTitle">Báo cáo Thực nghiệm &amp; Phân tích Chuyên sâu: Chrono-RAG vs. Continual LoRA</h2>
+          <div class="modal-head-sub">Đánh giá định lượng trên 90 câu chuẩn hóa UET (2021–2026), phân tích Quên thảm khốc (3B &amp; 7B) và Kiến trúc Lai</div>
+        </div>
       </div>
+
+      <div class="modal-tabs" role="tablist" aria-label="Các mục phân tích benchmark">
+        <button type="button" class="modal-tab-btn active" role="tab" aria-selected="true" data-bmtab="overview" onclick="switchBenchmarkTab('overview')">1. Tổng quan Benchmark (90 câu)</button>
+        <button type="button" class="modal-tab-btn" role="tab" aria-selected="false" data-bmtab="forgetting" onclick="switchBenchmarkTab('forgetting')">2. Continual LoRA&nbsp;3B vs. 7B &amp; Quên thảm khốc</button>
+        <button type="button" class="modal-tab-btn" role="tab" aria-selected="false" data-bmtab="routing" onclick="switchBenchmarkTab('routing')">3. Phân loại câu hỏi &amp; Hybrid Router</button>
+        <button type="button" class="modal-tab-btn" role="tab" aria-selected="false" data-bmtab="summary" onclick="switchBenchmarkTab('summary')">4. Đúc kết &amp; Khuyến nghị</button>
+      </div>
+
       <div class="modal-body">
-        <table class="bench-table">
-          <thead>
-            <tr>
-              <th>Chỉ số đánh giá</th>
-              <th>Naive RAG</th>
-              <th>Chrono-RAG 3B</th>
-              <th>Continual LoRA 3B (2026)</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr><td><strong>Key-Fact Acc</strong> (Độ chính xác số liệu)</td><td class="mono">49.9%</td><td><strong class="mono" style="color:var(--status-ok);">100.0%</strong></td><td class="mono">17.2%</td></tr>
-            <tr><td><strong>Temporal Acc</strong> (Đúng văn bản và năm học)</td><td class="mono">68.9%</td><td><strong class="mono" style="color:var(--status-ok);">100.0%</strong></td><td class="mono">50.0%</td></tr>
-            <tr><td><strong>Token F1</strong></td><td class="mono">28.4%</td><td><strong class="mono">36.4%</strong></td><td class="mono">34.9%</td></tr>
-            <tr><td><strong>OHR</strong> (Ảo giác quy chế lỗi thời, càng thấp càng tốt)</td><td class="mono">18.9%</td><td><strong class="mono" style="color:var(--status-ok);">0.0%</strong></td><td class="mono">1.1%</td></tr>
-            <tr><td><strong>Kiểm chứng toàn vẹn</strong></td><td>Không lọc năm</td><td>SHA-256 Registry Lock</td><td>Trí nhớ tham số QLoRA</td></tr>
-          </tbody>
-        </table>
-        <p style="margin:12px 0 0;font-size:11.5px;color:var(--ink-muted);">Nguồn số liệu thực nghiệm: <span class="mono">runs/eval/summary_metrics.json</span> và <span class="mono">runs/eval/comparison_report.md</span>.</p>
+        <!-- TAB 1: OVERVIEW -->
+        <div class="modal-tab-pane active" id="bmTabOverview" role="tabpanel">
+          <div class="bm-kpi-strip">
+            <div class="bm-kpi-cell">
+              <div class="bm-kpi-val" style="color:var(--status-ok);">100.0%</div>
+              <div class="bm-kpi-lbl">Key-Fact Accuracy</div>
+              <div class="bm-kpi-sub">Chrono-RAG (so với 49.85% Naive RAG và 17.15% Continual LoRA&nbsp;3B)</div>
+            </div>
+            <div class="bm-kpi-cell">
+              <div class="bm-kpi-val" style="color:var(--status-ok);">0.00%</div>
+              <div class="bm-kpi-lbl">Outdated Hallucination (OHR)</div>
+              <div class="bm-kpi-sub">Triệt tiêu hoàn toàn từ mức 18.89% của Naive RAG</div>
+            </div>
+            <div class="bm-kpi-cell">
+              <div class="bm-kpi-val" style="color:var(--accent-ink);">11.09 ms</div>
+              <div class="bm-kpi-lbl">Độ trễ truy xuất TB</div>
+              <div class="bm-kpi-sub">Nhanh hơn 2.8 lần Naive RAG (31.47 ms); P95 đạt 19.04 ms</div>
+            </div>
+            <div class="bm-kpi-cell">
+              <div class="bm-kpi-val" style="color:var(--ink);">300 / 90</div>
+              <div class="bm-kpi-lbl">Key-Facts / Câu bẫy lỗi thời</div>
+              <div class="bm-kpi-sub">37 active_rule, 27 superseded_rule, 26 temporal_specific</div>
+            </div>
+          </div>
+
+          <div class="bm-grid-2">
+            <div class="bm-card">
+              <h3>Biểu đồ so sánh 4 chỉ số cốt lõi trên 90 câu Benchmark</h3>
+              <div class="bm-svg-wrap" id="bmChartOverview"></div>
+            </div>
+            <div class="bm-card">
+              <h3>Bảng đối chuẩn tổng thể (runs/eval/summary_metrics.json)</h3>
+              <table class="bench-table">
+                <thead>
+                  <tr>
+                    <th>Phương pháp</th>
+                    <th class="num">Key-Fact</th>
+                    <th class="num">Token F1</th>
+                    <th class="num">Temporal</th>
+                    <th class="num">OHR ↓</th>
+                    <th class="num">Latency TB</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>Naive RAG</strong></td>
+                    <td class="mono num">49.85%</td>
+                    <td class="mono num">28.40%</td>
+                    <td class="mono num">68.89%</td>
+                    <td class="mono num" style="color:var(--status-danger);font-weight:600;">18.89%</td>
+                    <td class="mono num">31.47 ms</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Continual LoRA&nbsp;3B (2026)</strong></td>
+                    <td class="mono num" style="color:var(--status-danger);font-weight:600;">17.15%</td>
+                    <td class="mono num">34.88%</td>
+                    <td class="mono num">50.00%</td>
+                    <td class="mono num">1.11%</td>
+                    <td class="mono num">Offline T4</td>
+                  </tr>
+                  <tr style="background:var(--status-ok-bg);">
+                    <td><strong style="color:var(--status-ok);">Chrono-RAG (SHA-256)</strong></td>
+                    <td class="mono num" style="color:var(--status-ok);font-weight:700;">100.00%</td>
+                    <td class="mono num" style="font-weight:700;">36.39%</td>
+                    <td class="mono num" style="color:var(--status-ok);font-weight:700;">100.00%</td>
+                    <td class="mono num" style="color:var(--status-ok);font-weight:700;">0.00%</td>
+                    <td class="mono num" style="font-weight:700;">11.09 ms</td>
+                  </tr>
+                </tbody>
+              </table>
+              <p class="muted" style="margin:10px 0 0;font-size:11.5px;">Lưu ý: Temporal Score = trung bình cộng của Temporal Doc Accuracy (100% ở Chrono-RAG, 0% ở LoRA vì không trích mã văn bản) và Temporal Year Accuracy.</p>
+            </div>
+          </div>
+
+          <div class="bm-card">
+            <h3>Phân rã theo 3 nhóm câu hỏi quy chế</h3>
+            <table class="bench-table">
+              <thead>
+                <tr>
+                  <th>Nhóm câu hỏi</th>
+                  <th>Phương pháp</th>
+                  <th class="num">Key-Fact Acc</th>
+                  <th class="num">Token F1</th>
+                  <th class="num">Temporal Score</th>
+                  <th class="num">OHR ↓</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td rowspan="3"><strong>active_rule</strong><br><span class="mono" style="font-size:11px;color:var(--ink-muted);">n = 37 câu</span></td><td>Naive RAG</td><td class="mono num">55.72%</td><td class="mono num">29.75%</td><td class="mono num">63.51%</td><td class="mono num" style="color:var(--status-danger);">29.73%</td></tr>
+                <tr><td>Continual LoRA&nbsp;3B</td><td class="mono num">19.19%</td><td class="mono num">38.00%</td><td class="mono num">50.00%</td><td class="mono num">0.00%</td></tr>
+                <tr><td><strong style="color:var(--status-ok);">Chrono-RAG</strong></td><td class="mono num"><strong style="color:var(--status-ok);">100.00%</strong></td><td class="mono num"><strong>37.84%</strong></td><td class="mono num"><strong style="color:var(--status-ok);">100.00%</strong></td><td class="mono num"><strong style="color:var(--status-ok);">0.00%</strong></td></tr>
+                <tr><td rowspan="3"><strong>superseded_rule</strong><br><span class="mono" style="font-size:11px;color:var(--ink-muted);">n = 27 câu</span></td><td>Naive RAG</td><td class="mono num">48.15%</td><td class="mono num">28.89%</td><td class="mono num">68.52%</td><td class="mono num" style="color:var(--status-danger);">11.11%</td></tr>
+                <tr><td>Continual LoRA&nbsp;3B</td><td class="mono num">16.05%</td><td class="mono num">32.27%</td><td class="mono num">50.00%</td><td class="mono num">0.00%</td></tr>
+                <tr><td><strong style="color:var(--status-ok);">Chrono-RAG</strong></td><td class="mono num"><strong style="color:var(--status-ok);">100.00%</strong></td><td class="mono num"><strong>37.27%</strong></td><td class="mono num"><strong style="color:var(--status-ok);">100.00%</strong></td><td class="mono num"><strong style="color:var(--status-ok);">0.00%</strong></td></tr>
+                <tr><td rowspan="3"><strong>temporal_specific</strong><br><span class="mono" style="font-size:11px;color:var(--ink-muted);">n = 26 câu</span></td><td>Naive RAG</td><td class="mono num">43.27%</td><td class="mono num">26.00%</td><td class="mono num">76.92%</td><td class="mono num" style="color:var(--status-danger);">11.54%</td></tr>
+                <tr><td>Continual LoRA&nbsp;3B</td><td class="mono num">15.38%</td><td class="mono num">33.16%</td><td class="mono num">50.00%</td><td class="mono num">3.85%</td></tr>
+                <tr><td><strong style="color:var(--status-ok);">Chrono-RAG</strong></td><td class="mono num"><strong style="color:var(--status-ok);">100.00%</strong></td><td class="mono num"><strong>33.42%</strong></td><td class="mono num"><strong style="color:var(--status-ok);">100.00%</strong></td><td class="mono num"><strong style="color:var(--status-ok);">0.00%</strong></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- TAB 2: FORGETTING 3B VS 7B -->
+        <div class="modal-tab-pane" id="bmTabForgetting" role="tabpanel">
+          <div class="bm-grid-2">
+            <div class="bm-card">
+              <h3>Continual QLoRA&nbsp;3B — Suy giảm Token F1 &amp; Định mức tiền</h3>
+              <p style="margin:0 0 8px;font-size:12px;color:var(--ink-secondary);">
+                <span class="mono">Qwen2.5-3B-Instruct</span> (NF4 <span class="mono">r=8</span>, 200 QA train, 450 dự đoán = 5 checkpoints × 90 câu cố định).
+              </p>
+              <div class="bm-svg-wrap" id="bmChart3B"></div>
+              <table class="bench-table" style="margin-top:8px;">
+                <thead><tr><th>Giai đoạn</th><th class="num">Token F1 TB</th><th class="num">Độ dài TB</th><th class="num">Khớp tiền (money_any_match)</th></tr></thead>
+                <tbody>
+                  <tr><td class="mono">2022</td><td class="mono num">0.4616</td><td class="mono num">36.34 từ</td><td class="mono num">2 / 51 câu</td></tr>
+                  <tr><td class="mono">2023</td><td class="mono num">0.4430</td><td class="mono num">26.59 từ</td><td class="mono num">1 / 51 câu</td></tr>
+                  <tr><td class="mono">2024</td><td class="mono num">0.4042</td><td class="mono num">22.47 từ</td><td class="mono num">1 / 51 câu</td></tr>
+                  <tr><td class="mono">2025</td><td class="mono num">0.3613</td><td class="mono num">17.73 từ</td><td class="mono num" style="color:var(--status-danger);font-weight:600;">0 / 51 câu</td></tr>
+                  <tr><td class="mono">2026</td><td class="mono num">0.3723</td><td class="mono num">16.90 từ</td><td class="mono num" style="color:var(--status-danger);font-weight:600;">0 / 51 câu</td></tr>
+                </tbody>
+              </table>
+              <ul style="margin:8px 0 0;padding-left:18px;font-size:12px;color:var(--ink-secondary);line-height:1.5;">
+                <li>Suy giảm theo cặp 2022 → 2026: <strong>-19.3%</strong> (<span class="mono">-0.0893</span>, <strong>59/90</strong> câu tụt điểm).</li>
+                <li>Nhóm chịu quên nặng nhất: <span class="mono">superseded_rule</span> (<span class="mono">-0.1106</span>) và <span class="mono">temporal_specific</span> (<span class="mono">-0.1295</span>).</li>
+              </ul>
+            </div>
+
+            <div class="bm-card">
+              <h3>Continual QLoRA&nbsp;7B — Validation Loss năm 2022 tăng qua 5 Stage</h3>
+              <p style="margin:0 0 8px;font-size:12px;color:var(--ink-secondary);">
+                <span class="mono">Qwen2.5-7B-Instruct</span> (NF4 + FP32 compute, 1,774 train / 197 val). Stage cuối đạt Token F1 <strong class="mono">82.97%</strong>, EM <strong class="mono">51.78%</strong> (riêng 2025 đạt F1 <span class="mono">94.29%</span>, 2026 đạt F1 <span class="mono">89.90%</span>).
+              </p>
+              <div class="bm-svg-wrap" id="bmChart7B"></div>
+              <table class="bench-table" style="margin-top:8px;">
+                <thead><tr><th>Stage huấn luyện</th><th class="num">Val Loss 2022 (n=65)</th><th class="num">Val Loss năm hiện tại</th><th class="num">EM tập 2024 (n=12)</th></tr></thead>
+                <tbody>
+                  <tr><td class="mono">Stage 2022</td><td class="mono num" style="color:var(--status-ok);font-weight:600;">0.391 (0.39096)</td><td class="mono num">0.391</td><td class="mono num">—</td></tr>
+                  <tr><td class="mono">Stage 2023</td><td class="mono num">0.422 (0.42173)</td><td class="mono num">0.111</td><td class="mono num">—</td></tr>
+                  <tr><td class="mono">Stage 2024</td><td class="mono num">0.406 (0.40591)</td><td class="mono num">0.522</td><td class="mono num">16.67%</td></tr>
+                  <tr><td class="mono">Stage 2025</td><td class="mono num" style="color:var(--status-warn-ink);font-weight:600;">0.474 (0.47392)</td><td class="mono num">0.070</td><td class="mono num" style="color:var(--status-danger);font-weight:600;">0.00%</td></tr>
+                  <tr><td class="mono">Stage 2026</td><td class="mono num" style="color:var(--status-danger);font-weight:700;">0.502 (0.50210)</td><td class="mono num">0.225</td><td class="mono num" style="color:var(--status-danger);font-weight:600;">0.00%</td></tr>
+                </tbody>
+              </table>
+              <ul style="margin:8px 0 0;padding-left:18px;font-size:12px;color:var(--ink-secondary);line-height:1.5;">
+                <li>Validation loss tập 2022 tăng liên tục từ <span class="mono">0.391 → 0.502</span> khi học nối tiếp các năm mới.</li>
+                <li>Tập năm 2024 rơi Exact Match từ <span class="mono">16.67% → 0.00%</span> ở stage 2025–2026; tập 2023 F1 <span class="mono">77.91%</span> nhưng EM chỉ <span class="mono">5.26%</span>.</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="bm-callout">
+            <strong>Đúc kết 3B vs. 7B:</strong> Tăng quy mô tham số từ 3B lên 7B cải thiện rất mạnh khả năng nắm bắt văn phong, cấu trúc câu và thuật ngữ hành chính UET (Token F1 tăng từ <span class="mono">37.23%</span> lên <span class="mono">82.97%</span> trên validation nội bộ), <strong>nhưng không triệt tiêu được Catastrophic Forgetting</strong> khi học tuần tự trên dữ liệu quy chế biến động theo năm. Do đó, mọi định mức tài chính, tín chỉ và năm hiệu lực bắt buộc phải khóa bằng <strong>Chrono-RAG</strong>.
+          </div>
+        </div>
+
+        <!-- TAB 3: HYBRID ROUTER & 3-TIER RISK GATE -->
+        <div class="modal-tab-pane" id="bmTabRouting" role="tabpanel">
+          <div class="bm-card">
+            <h3>Sơ đồ Luồng Định tuyến Thích ứng (Adaptive Query Router)</h3>
+            <p style="margin:0 0 10px;font-size:12.5px;color:var(--ink-secondary);">
+              <span class="mono">src/router/query_router.py</span> phân tích tín hiệu câu hỏi (<span class="mono">has_temporal</span>, <span class="mono">has_quantitative</span>, <span class="mono">has_comparison</span>, <span class="mono">is_multi_version</span>, <span class="mono">is_exception</span>) và phân loại 6 nhóm nghiệp vụ cố vấn trước khi chọn engine xử lý:
+            </p>
+            <div class="bm-flow-grid">
+              <div class="bm-flow-col lora">
+                <h4>1. Khi nào dùng Continual LoRA?</h4>
+                <div style="font-size:11.5px;color:var(--accent-ink);font-weight:600;">Nhóm câu hỏi: Quy trình &amp; Thủ tục ổn định</div>
+                <ul>
+                  <li>Thủ tục bảo lưu kết quả học tập, rút bớt học phần, hướng dẫn học vụ chung ít biến động theo năm.</li>
+                  <li>Không chứa mốc năm (<span class="mono">2022–2026</span>, <span class="mono">K65–K71</span>) hoặc định mức tiền/GPA/tín chỉ.</li>
+                  <li><strong>Lợi thế:</strong> Hiểu sâu thuật ngữ nội bộ UET (<span class="mono">ĐRL</span>, <span class="mono">KKHT</span>, <span class="mono">CVHT</span>), câu trả lời tự nhiên.</li>
+                </ul>
+              </div>
+              <div class="bm-flow-col rag">
+                <h4>2. Khi nào bắt buộc dùng Chrono-RAG?</h4>
+                <div style="font-size:11.5px;color:var(--status-ok);font-weight:600;">Nhóm câu hỏi: Định mức, Thời gian &amp; Đa phiên bản</div>
+                <ul>
+                  <li>Chứa tín hiệu thời gian (<span class="mono">2022–2026</span>, <span class="mono">K65–K71</span>), định lượng (học phí, ngưỡng GPA, số tín chỉ, số Quyết định).</li>
+                  <li>So sánh quy chế cũ–mới thuộc chuỗi <span class="mono">same_series</span> trong <span class="mono">approved_relations.jsonl</span>.</li>
+                  <li><strong>Lợi thế:</strong> Khóa đúng năm hiệu lực qua Versioning Registry + <span class="mono">SHA-256</span>, triệt tiêu <span class="mono">OHR = 0.0%</span>.</li>
+                </ul>
+              </div>
+              <div class="bm-flow-col hybrid">
+                <h4>3. Khi nào Kết hợp Cả Hai (Hybrid)?</h4>
+                <div style="font-size:11.5px;color:var(--ink);font-weight:600;">Nhóm câu hỏi: Nghiệp vụ Cố vấn Phức hợp</div>
+                <ul>
+                  <li>Ví dụ: <em>"Soi bảng điểm 30 SV lớp K69, lọc ai đủ KKHT, ai trượt vì ĐRL &amp; đối chiếu tin mới nhất UET"</em>.</li>
+                  <li><strong>Tầng 1:</strong> <span class="mono">ClassRosterIndex</span> tính tất định 100% trên 780 bản ghi điểm (cô lập 1 SV khi có <span class="mono">mssv</span>).</li>
+                  <li><strong>Tầng 2–3:</strong> <span class="mono">Chrono-RAG</span> cấp điều khoản quy chế hiện hành; lớp LLM/LoRA diễn đạt mạch lạc.</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+
+          <div class="bm-card">
+            <h3>4. Cổng Kiểm soát Rủi ro 3 Tầng (Risk Governance Gate)</h3>
+            <div class="bm-grid-3">
+              <div class="gate-card green">
+                <strong style="color:var(--status-ok);">GREEN — An toàn &amp; Có căn cứ</strong>
+                Áp dụng cho truy vấn chào hỏi, câu hỏi quy trình phù hợp LoRA, hoặc câu hỏi định mức đơn phiên bản đã được Chrono-RAG khóa <span class="mono">SHA-256</span> và kiểm chứng <span class="mono">grounding</span>.
+              </div>
+              <div class="gate-card yellow">
+                <strong style="color:var(--status-warn-ink);">YELLOW — Cảnh báo Giao thoa Phiên bản</strong>
+                Kích hoạt khi câu hỏi so sánh cũ–mới (<span class="mono">has_comparison</span>) hoặc chạm tài liệu nhiều phiên bản (<span class="mono">is_multi_version</span>). Cấm LoRA tự trả lời, ép qua Chrono-RAG kèm banner cảnh báo.
+              </div>
+              <div class="gate-card red">
+                <strong style="color:var(--status-danger);">RED — Chặn Tự quyết Pháp lý</strong>
+                Kích hoạt khi phát hiện yêu cầu xin cứu xét/ngoại lệ vượt quy chế hoặc chạm văn bản đang khóa <span class="mono">Publication Hold</span> (14 văn bản). Từ chối tự động để đảm bảo an toàn pháp lý.
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 4: SUMMARY & RECOMMENDATIONS -->
+        <div class="modal-tab-pane" id="bmTabSummary" role="tabpanel">
+          <div class="bm-card">
+            <h3>Bảng đúc kết so sánh 6 tiêu chí triển khai</h3>
+            <table class="bench-table">
+              <thead>
+                <tr>
+                  <th>Tiêu chí đánh giá</th>
+                  <th>Chrono-RAG (Thuần)</th>
+                  <th>Continual LoRA (Thuần)</th>
+                  <th style="background:var(--accent-soft);color:var(--accent-ink);">Kiến trúc Lai (ChronoReg Hybrid)</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>1. Độ chính xác số liệu định mức</strong></td>
+                  <td>Rất cao (<strong class="mono" style="color:var(--status-ok);">100.0%</strong> Key-Fact Acc, trích nguyên văn từ chunk đã duyệt)</td>
+                  <td>Thấp (<span class="mono" style="color:var(--status-danger);">17.15%</span> ở 3B; <span class="mono">0/51</span> khớp tiền ở 2025–2026)</td>
+                  <td style="background:var(--status-ok-bg);"><strong>Tối ưu:</strong> <span class="mono">Pre-Check</span> tất định + <span class="mono">Chrono-RAG</span> khóa 100% số liệu</td>
+                </tr>
+                <tr>
+                  <td><strong>2. Tốc độ cập nhật chính sách mới</strong></td>
+                  <td>Tức thì: chỉ cần thêm văn bản vào Versioning Registry và lập chỉ mục</td>
+                  <td>Chậm: phải gặt dữ liệu QA, train lại adapter qua từng stage</td>
+                  <td style="background:var(--status-ok-bg);"><strong>Linh hoạt:</strong> Văn bản mới cập nhật ngay qua RAG; LoRA chỉ lo khung quy trình</td>
+                </tr>
+                <tr>
+                  <td><strong>3. Khả năng chống Quên thảm khốc</strong></td>
+                  <td>Tuyệt đối (<span class="mono">OHR = 0.0%</span>): văn bản từng năm tách biệt rõ hiệu lực</td>
+                  <td>Yếu: suy giảm rõ qua các stage (3B F1 <span class="mono">-19.3%</span>; 7B val loss 2022 tăng <span class="mono">0.391→0.502</span>)</td>
+                  <td style="background:var(--status-ok-bg);"><strong>An toàn:</strong> Khóa cứng câu hỏi đa phiên bản sang Chrono-RAG (Cổng YELLOW)</td>
+                </tr>
+                <tr>
+                  <td><strong>4. Văn phong &amp; Thuật ngữ nội bộ UET</strong></td>
+                  <td>Khô cứng nếu chỉ trích đoạn nguyên văn</td>
+                  <td>Mượt mà, hiểu sâu ngữ cảnh Cố vấn – Sinh viên (7B đạt <span class="mono">82.97%</span> Token F1)</td>
+                  <td style="background:var(--status-ok-bg);"><strong>Hài hòa:</strong> Diễn đạt tự nhiên nhưng vẫn bám sát căn cứ văn bản</td>
+                </tr>
+                <tr>
+                  <td><strong>5. Khả năng giải trình &amp; Truy vết (Audit)</strong></td>
+                  <td>Đầy đủ <span class="mono">doc_id</span>, năm hiệu lực và mã <span class="mono">SHA-256</span></td>
+                  <td>Không tự sinh trích dẫn xác thực được (hộp đen tham số)</td>
+                  <td style="background:var(--status-ok-bg);"><strong>Minh bạch:</strong> Mọi kết luận học vụ đều kèm <span class="mono">SHA-256</span> + Routing X-Ray</td>
+                </tr>
+                <tr>
+                  <td><strong>6. Chi phí &amp; Hạ tầng vận hành</strong></td>
+                  <td>Siêu nhẹ (<span class="mono">11.09 ms</span> BM25/Hybrid trên CPU thường)</td>
+                  <td>Cần GPU để train QLoRA; suy luận local cần Ollama Q4_K_M</td>
+                  <td style="background:var(--status-ok-bg);"><strong>Thực tế:</strong> Tự dự phòng 3 tầng (Ollama local → Remote GPU → Cached/Pre-Check)</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="bm-callout">
+            <strong>Khuyến nghị triển khai thực tế cho Nhà trường:</strong> Không sử dụng Continual LoRA đơn lẻ cho các tác vụ tra cứu tài chính, học bổng hoặc xử lý học vụ nhạy cảm. Kiến trúc <strong>ChronoReg Hybrid</strong> (kết hợp <em>Deterministic Pre-Check</em> trên bảng điểm + <em>Chrono-RAG khóa SHA-256</em> + <em>Cổng Rủi ro 3 tầng</em> + lớp diễn đạt <em>LoRA/SLM</em>) mang lại cả độ chính xác tuyệt đối (<span class="mono">100.0%</span> Key-Fact, <span class="mono">0.0%</span> OHR) lẫn khả năng vận hành bền vững ngay trên laptop CPU phổ thông.
+          </div>
+        </div>
       </div>
+
       <div class="modal-foot">
-        <button type="button" class="btn-primary" onclick="closeBenchmarkModal()">Đóng bảng</button>
+        <span>Nguồn số liệu thực nghiệm: <span class="mono">runs/eval/summary_metrics.json</span>, <span class="mono">experiments/qlora3b_course_20261115/</span>, <span class="mono">experiments/qlora7b_course_20261126/</span></span>
+        <button type="button" class="btn-primary" onclick="closeBenchmarkModal()">Đóng báo cáo</button>
       </div>
     </div>
   </div>
@@ -1385,16 +1809,141 @@
     function setEngineMode(mode) {
       currentEngineMode = mode;
       for (const [name, id] of [['auto', 'btnModeAuto'], ['continual_lora', 'btnModeLora'], ['chrono_rag', 'btnModeRag']]) {
-        document.getElementById(id).classList.toggle('active', mode === name);
+        const elBtn = document.getElementById(id);
+        if (elBtn) elBtn.classList.toggle('active', mode === name);
       }
     }
 
-    function openBenchmarkModal() { document.getElementById('benchmarkModal').classList.remove('hidden'); }
+    let benchmarkChartsRendered = false;
+    function switchBenchmarkTab(tabName) {
+      const tabMap = {
+        overview: 'bmTabOverview',
+        forgetting: 'bmTabForgetting',
+        routing: 'bmTabRouting',
+        summary: 'bmTabSummary',
+      };
+      document.querySelectorAll('.modal-tab-btn').forEach(btn => {
+        const active = btn.dataset.bmtab === tabName;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
+      for (const [k, pid] of Object.entries(tabMap)) {
+        const pane = document.getElementById(pid);
+        if (pane) pane.classList.toggle('active', k === tabName);
+      }
+    }
+
+    function renderBenchmarkCharts() {
+      if (benchmarkChartsRendered) return;
+      benchmarkChartsRendered = true;
+
+      // Chart 1: Grouped Bar Chart on 90 Benchmark Questions
+      const c1 = document.getElementById('bmChartOverview');
+      if (c1) {
+        const groups = [
+          { label: 'Key-Fact Acc', vals: [49.85, 17.15, 100.0] },
+          { label: 'Token F1', vals: [28.40, 34.88, 36.39] },
+          { label: 'Temporal Score', vals: [68.89, 50.00, 100.0] },
+          { label: 'OHR (Thấp = Tốt)', vals: [18.89, 1.11, 0.00] },
+        ];
+        const colors = ['#535E59', '#8A6A2F', '#3B6B52'];
+        const names = ['Naive RAG', 'Continual LoRA\u00a03B', 'Chrono-RAG'];
+        const W = 540, H = 240, padL = 42, padR = 12, padT = 28, padB = 34;
+        const plotW = W - padL - padR, plotH = H - padT - padB;
+        let svg = `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Biểu đồ so sánh 90 câu Benchmark">`;
+        for (const tick of [0, 25, 50, 75, 100]) {
+          const y = padT + plotH - (tick / 100) * plotH;
+          svg += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="#D2D6CE" stroke-dasharray="3,3" stroke-width="1"/>`;
+          svg += `<text x="${padL - 6}" y="${(y + 3).toFixed(1)}" text-anchor="end" font-size="10" fill="#535E59" font-family="IBM Plex Mono, monospace">${tick}%</text>`;
+        }
+        const gW = plotW / groups.length;
+        const bW = 22, gap = 5;
+        groups.forEach((g, gi) => {
+          const gx = padL + gi * gW + (gW - (3 * bW + 2 * gap)) / 2;
+          g.vals.forEach((v, bi) => {
+            const h = Math.max(1.5, (v / 100) * plotH);
+            const x = gx + bi * (bW + gap);
+            const y = padT + plotH - h;
+            svg += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bW}" height="${h.toFixed(1)}" fill="${colors[bi]}" rx="2"/>`;
+            svg += `<text x="${(x + bW / 2).toFixed(1)}" y="${(y - 4).toFixed(1)}" text-anchor="middle" font-size="9" font-weight="600" fill="#15201C" font-family="IBM Plex Mono, monospace">${v.toFixed(v === 100 ? 0 : 1)}%</text>`;
+          });
+          svg += `<text x="${(padL + (gi + 0.5) * gW).toFixed(1)}" y="${H - 10}" text-anchor="middle" font-size="10.5" font-weight="600" fill="#15201C" font-family="IBM Plex Sans, sans-serif">${g.label}</text>`;
+        });
+        names.forEach((nm, i) => {
+          const lx = padL + i * 150;
+          svg += `<rect x="${lx}" y="6" width="10" height="10" fill="${colors[i]}" rx="2"/>`;
+          svg += `<text x="${lx + 14}" y="15" font-size="10.5" fill="#15201C" font-family="IBM Plex Sans, sans-serif">${nm}</text>`;
+        });
+        svg += '</svg>';
+        c1.innerHTML = svg;
+      }
+
+      // Helper for Line Charts in Tab 2
+      function buildLineChart({ containerId, titleLabel, labels, values, yMin, yMax, stroke, unitFmt, invertWarn }) {
+        const elBox = document.getElementById(containerId);
+        if (!elBox) return;
+        const W = 500, H = 185, padL = 52, padR = 32, padT = 22, padB = 30;
+        const plotW = W - padL - padR, plotH = H - padT - padB;
+        let svg = `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${escapeHtml(titleLabel)}">`;
+        const steps = 4;
+        for (let i = 0; i <= steps; i++) {
+          const val = yMin + ((yMax - yMin) * i) / steps;
+          const y = padT + plotH - ((val - yMin) / (yMax - yMin)) * plotH;
+          svg += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="#D2D6CE" stroke-dasharray="3,3"/>`;
+          svg += `<text x="${padL - 6}" y="${(y + 3).toFixed(1)}" text-anchor="end" font-size="9.5" fill="#535E59" font-family="IBM Plex Mono, monospace">${unitFmt(val)}</text>`;
+        }
+        const pts = values.map((v, i) => {
+          const x = padL + (i / (values.length - 1)) * plotW;
+          const y = padT + plotH - ((v - yMin) / (yMax - yMin)) * plotH;
+          return [x, y, v];
+        });
+        const poly = pts.map(p => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ');
+        svg += `<polyline fill="none" stroke="${stroke}" stroke-width="2.5" points="${poly}"/>`;
+        pts.forEach(([x, y, v], idx) => {
+          const dotCol = invertWarn && idx === pts.length - 1 ? '#8C3A32' : stroke;
+          svg += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4.5" fill="#FFFFFF" stroke="${dotCol}" stroke-width="2.2"/>`;
+          svg += `<text x="${x.toFixed(1)}" y="${(y - 9).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="700" fill="${dotCol}" font-family="IBM Plex Mono, monospace">${unitFmt(v)}</text>`;
+          svg += `<text x="${x.toFixed(1)}" y="${H - 9}" text-anchor="middle" font-size="10.5" font-weight="600" fill="#15201C" font-family="IBM Plex Mono, monospace">${labels[idx]}</text>`;
+        });
+        svg += '</svg>';
+        elBox.innerHTML = svg;
+      }
+
+      buildLineChart({
+        containerId: 'bmChart3B',
+        titleLabel: 'Token F1 Continual QLoRA\u00a03B qua 5 checkpoint',
+        labels: ['2022', '2023', '2024', '2025', '2026'],
+        values: [0.4616, 0.4430, 0.4042, 0.3613, 0.3723],
+        yMin: 0.32,
+        yMax: 0.50,
+        stroke: '#8A6A2F',
+        unitFmt: v => v.toFixed(3),
+        invertWarn: false,
+      });
+
+      buildLineChart({
+        containerId: 'bmChart7B',
+        titleLabel: 'Validation Loss năm 2022 của QLoRA\u00a07B qua 5 stage',
+        labels: ['Stg 2022', 'Stg 2023', 'Stg 2024', 'Stg 2025', 'Stg 2026'],
+        values: [0.391, 0.422, 0.406, 0.474, 0.502],
+        yMin: 0.35,
+        yMax: 0.54,
+        stroke: '#9C6B2E',
+        unitFmt: v => v.toFixed(3),
+        invertWarn: true,
+      });
+    }
+
+    function openBenchmarkModal() {
+      renderBenchmarkCharts();
+      switchBenchmarkTab('overview');
+      document.getElementById('benchmarkModal').classList.remove('hidden');
+    }
     function closeBenchmarkModal() { document.getElementById('benchmarkModal').classList.add('hidden'); }
     document.addEventListener('keydown', e => { if (e.key === 'Escape') closeBenchmarkModal(); });
 
     function engineLabel(engine, riskTier) {
-      if (engine === 'continual_lora') return 'Continual LoRA 3B';
+      if (engine === 'continual_lora') return 'Continual LoRA\u00a03B';
       if (engine === 'meta_greeting') return 'Hệ thống Định tuyến';
       if (engine === 'safety_gate_red' || riskTier === 'RED') return 'Safety Gate RED';
       return 'Chrono-RAG 3B';
@@ -1462,7 +2011,7 @@
 
       let provenanceHtml = '';
       if (actualEngine === 'continual_lora') {
-        provenanceHtml = `<span><strong>Nguồn:</strong> ${escapeHtml(m.source_label || 'Trí nhớ Tham số LoRA 3B')}</span>`;
+        provenanceHtml = `<span><strong>Nguồn:</strong> ${escapeHtml(m.source_label || 'Trí nhớ Tham số LoRA\u00a03B')}</span>`;
       } else if (actualEngine === 'meta_greeting' || actualEngine === 'safety_gate_red') {
         provenanceHtml = `<span>${escapeHtml(m.source_label || '')}</span>`;
       } else {
@@ -1475,7 +2024,7 @@
       const warningHtml = m.superseded_warning
         ? `<div class="ai-warning"><i data-lucide="alert-triangle" style="width:15px;height:15px;"></i><span>${escapeHtml(m.superseded_warning)}</span></div>`
         : '';
-      const otherLabel = actualEngine === 'continual_lora' ? 'Chrono-RAG 3B' : 'Continual LoRA 3B';
+      const otherLabel = actualEngine === 'continual_lora' ? 'Chrono-RAG 3B' : 'Continual LoRA\u00a03B';
       const reasonText = (m.engine_note ? m.engine_note + ' — ' : '') + (r.routing_reason || '');
 
       const card = document.createElement('article');
@@ -1514,7 +2063,7 @@
       btn.disabled = true;
       btn.textContent = 'Đang đối chiếu...';
       const box = document.getElementById(targetId);
-      box.innerHTML = '<div style="font-size:12px;color:var(--ink-muted);padding:8px 0;">Đang gọi đồng thời Chrono-RAG 3B và Continual LoRA 3B...</div>';
+      box.innerHTML = '<div style="font-size:12px;color:var(--ink-muted);padding:8px 0;">Đang gọi đồng thời Chrono-RAG 3B và Continual LoRA\u00a03B...</div>';
       try {
         const res = await fetch('/api/compare', {
           method: 'POST',
@@ -1530,9 +2079,9 @@
         box.innerHTML = `
           <div class="cmp-grid">
             <div class="cmp-col">
-              <h5 style="color:var(--accent-ink);">Continual LoRA 3B</h5>
+              <h5 style="color:var(--accent-ink);">Continual LoRA\u00a03B</h5>
               <p>${allowHighlightMarkup(lora.answer || '—')}</p>
-              <small>${escapeHtml(lora.metadata?.source_label || 'Trí nhớ tham số LoRA 3B')}${loraInf}</small>
+              <small>${escapeHtml(lora.metadata?.source_label || 'Trí nhớ tham số LoRA\u00a03B')}${loraInf}</small>
             </div>
             <div class="cmp-col">
               <h5 style="color:var(--status-ok);">Chrono-RAG 3B</h5>
@@ -1778,7 +2327,7 @@
         const items = await res.json();
         const tagMap = {
           rag_strength: ['Chrono-RAG 3B + Pre-Check', 'rag'],
-          lora_strength: ['Continual LoRA 3B', 'lora'],
+          lora_strength: ['Continual LoRA (Quy trình)', 'lora'],
           latest_news: ['Latest UET Scraper', 'news'],
           red_gate: ['Risk Gate YELLOW / RED', 'red'],
           yellow_overlap: ['Risk Gate YELLOW', 'red'],
