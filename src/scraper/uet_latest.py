@@ -10,12 +10,16 @@ tự động đọc lại từ bản cache gần nhất để không bao giờ g
 """
 from __future__ import annotations
 
+import hashlib
+import html as std_html
 import json
 import logging
 import re
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
+from urllib.parse import urlparse
 
 import httpx
 
@@ -35,6 +39,165 @@ UET_PAGE1_URLS: list[tuple[str, str]] = [
     ("Tin sinh viên", "https://uet.edu.vn/category/tin-tuc/tin-sinh-vien/"),
     ("Đào tạo", "https://uet.edu.vn/category/dao-tao/"),
 ]
+
+UET_WP_REST_POSTS_URL = "https://uet.edu.vn/wp-json/wp/v2/posts?per_page=15&_embed=wp:term"
+
+_EXCLUDED_NAV_PATHS = {
+    "",
+    "/gioi-thieu",
+    "/tuyen-sinh",
+    "/nghien-cuu-doi-moi",
+    "/doi-song-sinh-vien",
+    "/hop-tac-phat-trien",
+    "/ba-cong-khai",
+    "/lien-he",
+    "/dao-tao",
+}
+
+
+def _is_excluded_nav_url(url: str) -> bool:
+    try:
+        parsed = urlparse(url)
+        path = (parsed.path or "").rstrip("/").lower()
+        return path in _EXCLUDED_NAV_PATHS
+    except Exception:
+        return False
+
+
+def _strip_html_tags(raw_html: str) -> str:
+    no_tags = re.sub(r"<[^>]+>", " ", raw_html or "")
+    return _clean_text(std_html.unescape(no_tags))
+
+
+def _html_to_structured_text(raw_html: str, max_chars: int = 5000) -> str:
+    """Convert WordPress post HTML into clean multi-paragraph text preserving lists and headings."""
+    if not raw_html:
+        return ""
+    text = re.sub(r"(?is)<(script|style)[^>]*>.*?</\1>", " ", raw_html)
+    text = re.sub(r"(?i)<br\s*/?>", "\n", text)
+    text = re.sub(r"(?i)</(p|div|h[1-6]|tr|blockquote|section)>", "\n", text)
+    text = re.sub(r"(?i)<li[^>]*>", "\n• ", text)
+    text = re.sub(r"(?i)</li>", "\n", text)
+    text = re.sub(r"<[^>]+>", " ", text)
+    text = std_html.unescape(text)
+    lines: list[str] = []
+    for raw_line in text.splitlines():
+        cleaned = re.sub(r"[ \t\r\f\v]+", " ", raw_line).strip()
+        if cleaned:
+            lines.append(cleaned)
+    joined = "\n".join(lines)
+    if len(joined) > max_chars:
+        joined = joined[: max_chars - 3].rstrip() + "..."
+    return joined
+
+
+def _extract_attachments(raw_html: str, article_url: str = "") -> list[dict[str, str]]:
+    """Extract linked documents/PDFs/decisions inside a UET post body."""
+    if not raw_html:
+        return []
+    attachments: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for m in re.finditer(r'(?is)<a\b[^>]*href=["\']([^"\']+)["\'][^>]*>(.*?)</a>', raw_html):
+        href = _clean_text(std_html.unescape(m.group(1)))
+        label = _strip_html_tags(m.group(2))
+        if not href or href.startswith("#") or href.startswith("javascript:"):
+            continue
+        if href.startswith("/"):
+            href = "https://uet.edu.vn" + href
+        if href == article_url or href in seen or _is_excluded_nav_url(href):
+            continue
+        seen.add(href)
+        attachments.append({
+            "label": label or Path(urlparse(href).path).name or "Tài liệu đính kèm",
+            "url": href,
+        })
+        if len(attachments) >= 8:
+            break
+    return attachments
+
+
+def _compute_signature(articles: list[dict[str, Any]]) -> str:
+    basis = "|".join(
+        f"{a.get('url', '')}::{a.get('title', '')}::{a.get('date', '')}"
+        for a in articles
+    )
+    return hashlib.sha256(basis.encode("utf-8")).hexdigest()[:16]
+
+
+def _parse_wp_rest_posts(items: Any) -> list[dict[str, str]]:
+    """Parse live UET WordPress REST API posts (`/wp-json/wp/v2/posts?_embed=wp:term`)."""
+    if not isinstance(items, list):
+        return []
+    out: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for post in items:
+        if not isinstance(post, dict):
+            continue
+        href = _clean_text(str(post.get("link") or ""))
+        if not href or href in seen or _is_excluded_nav_url(href):
+            continue
+        title_obj = post.get("title") or {}
+        raw_title = title_obj.get("rendered") if isinstance(title_obj, dict) else str(title_obj)
+        title = _strip_html_tags(str(raw_title or ""))
+        if len(title) < 8:
+            continue
+
+        excerpt_obj = post.get("excerpt") or {}
+        raw_excerpt = excerpt_obj.get("rendered") if isinstance(excerpt_obj, dict) else str(excerpt_obj)
+        summary = _strip_html_tags(str(raw_excerpt or ""))
+        if summary == title:
+            summary = ""
+        if len(summary) > 260:
+            summary = summary[:257].rstrip() + "..."
+
+        content_obj = post.get("content") or {}
+        raw_content_html = content_obj.get("rendered") if isinstance(content_obj, dict) else str(content_obj or "")
+        full_content = _html_to_structured_text(str(raw_content_html or ""), max_chars=5000)
+        attachments = _extract_attachments(str(raw_content_html or ""), article_url=href)
+        if not summary and full_content:
+            first_line = full_content.splitlines()[0]
+            summary = first_line[:257].rstrip() + "..." if len(first_line) > 260 else first_line
+
+        raw_date = _clean_text(str(post.get("date") or ""))
+        date_str = "Mới cập nhật"
+        if raw_date:
+            try:
+                dt = datetime.fromisoformat(raw_date.replace("Z", "+00:00"))
+                date_str = dt.strftime("%d/%m/%Y %H:%M") if (dt.hour or dt.minute) else dt.strftime("%d/%m/%Y")
+            except ValueError:
+                date_str = raw_date[:10]
+
+        category = "Tin mới UET"
+        embedded = post.get("_embedded")
+        if isinstance(embedded, dict):
+            term_groups = embedded.get("wp:term")
+            if isinstance(term_groups, list):
+                cat_names: list[str] = []
+                for group in term_groups:
+                    if not isinstance(group, list):
+                        continue
+                    for term in group:
+                        if isinstance(term, dict) and term.get("taxonomy") == "category":
+                            t_name = _strip_html_tags(str(term.get("name") or ""))
+                            if t_name and t_name.lower() not in ("uncategorized", "api vnu"):
+                                cat_names.append(t_name)
+                if cat_names:
+                    category = cat_names[0]
+
+        seen.add(href)
+        item_dict: dict[str, Any] = {
+            "title": title,
+            "date": date_str,
+            "url": href,
+            "summary": summary or f"Thông báo thuộc chuyên mục {category} từ cổng thông tin UET.",
+            "category": category,
+        }
+        if full_content:
+            item_dict["content"] = full_content
+        if attachments:
+            item_dict["attachments"] = attachments
+        out.append(item_dict)
+    return out
 
 _DEFAULT_HEADERS = {
     "User-Agent": (
@@ -135,7 +298,7 @@ def _parse_articles_from_html(html: str, category: str, base_url: str) -> list[d
             href = item["url"]
             if href.startswith("/"):
                 href = "https://uet.edu.vn" + href
-            if href in seen:
+            if href in seen or _is_excluded_nav_url(href):
                 continue
             seen.add(href)
             summary = item.get("summary") or f"Thông báo thuộc chuyên mục {category} từ cổng thông tin UET ({base_url})."
@@ -176,7 +339,7 @@ def _parse_articles_from_html(html: str, category: str, base_url: str) -> list[d
             continue
         if href.startswith("/"):
             href = "https://uet.edu.vn" + href
-        if href in seen_urls:
+        if href in seen_urls or _is_excluded_nav_url(href):
             continue
 
         # Date extraction
@@ -224,104 +387,171 @@ class UETLatestNewsScraper:
         http_client: Optional[httpx.Client] = None,
     ) -> None:
         self.cache_path = Path(cache_path) if cache_path else DEFAULT_CACHE_PATH
+        self._custom_urls = urls is not None
         self.urls = urls if urls is not None else list(UET_PAGE1_URLS)
         self.timeout = timeout
         self._http_client = http_client
+        self._lock = threading.Lock()
+        self._mem_cache: Optional[dict[str, Any]] = None
 
     def load_cache(self) -> dict[str, Any]:
-        """Read cached articles from disk; return empty payload if missing or unreadable."""
+        """Read cached articles from memory or disk; return empty payload if missing or unreadable."""
+        if self._mem_cache and isinstance(self._mem_cache.get("articles"), list) and self._mem_cache["articles"]:
+            return dict(self._mem_cache)
         if self.cache_path.is_file():
             try:
                 data = json.loads(self.cache_path.read_text(encoding="utf-8"))
                 if isinstance(data, dict) and isinstance(data.get("articles"), list):
+                    arts = [
+                        a for a in data["articles"]
+                        if isinstance(a, dict) and not _is_excluded_nav_url(str(a.get("url") or ""))
+                    ]
+                    data["articles"] = arts
+                    data["count"] = len(arts)
+                    data.setdefault("signature", _compute_signature(arts))
                     return data
             except Exception as exc:
                 log.warning("Failed to read UET news cache %s: %s", self.cache_path, exc)
         return {
             "fetched_at": None,
+            "checked_at": None,
             "source": "cache_empty",
             "sources_checked": [u for _, u in self.urls],
+            "signature": _compute_signature([]),
             "articles": [],
         }
 
     def save_cache(self, payload: dict[str, Any]) -> None:
-        self.cache_path.parent.mkdir(parents=True, exist_ok=True)
-        self.cache_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        try:
+            self.cache_path.parent.mkdir(parents=True, exist_ok=True)
+            serialized = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+            tmp_path = self.cache_path.with_suffix(self.cache_path.suffix + ".tmp")
+            tmp_path.write_text(serialized, encoding="utf-8")
+            tmp_path.replace(self.cache_path)
+        except OSError as exc:
+            log.warning("Could not persist UET news cache %s (returning in-memory data): %s", self.cache_path, exc)
 
     def scrape_latest(self, limit: int = 10) -> dict[str, Any]:
-        """Fetch page 1 of each UET category URL, keep up to `limit` newest items, and cache.
+        """Fetch newest UET announcements (live WP REST feed + category page-1 HTML) and cache.
 
         If network access fails or yields 0 parsed articles, transparently falls back to cached data.
         """
-        max_items = max(1, min(int(limit), 10))
-        collected: list[dict[str, str]] = []
-        seen_urls: set[str] = set()
-        errors: list[str] = []
+        with self._lock:
+            max_items = max(1, min(int(limit), 12))
+            collected: list[dict[str, str]] = []
+            seen_urls: set[str] = set()
+            errors: list[str] = []
+            sources_checked: list[str] = []
 
-        should_close = False
-        client = self._http_client
-        if client is None:
-            client = httpx.Client(
-                timeout=self.timeout,
-                follow_redirects=True,
-                headers=_DEFAULT_HEADERS,
-            )
-            should_close = True
+            should_close = False
+            client = self._http_client
+            use_live_wp_api = client is None and not self._custom_urls
+            if client is None:
+                client = httpx.Client(
+                    timeout=self.timeout,
+                    follow_redirects=True,
+                    headers=_DEFAULT_HEADERS,
+                )
+                should_close = True
 
-        try:
-            for category, url in self.urls:
-                try:
-                    resp = client.get(url, timeout=self.timeout)
-                    resp.raise_for_status()
-                    parsed = _parse_articles_from_html(resp.text, category=category, base_url=url)
-                    for art in parsed:
-                        if art["url"] not in seen_urls:
-                            seen_urls.add(art["url"])
-                            collected.append(art)
-                except Exception as exc:
-                    errors.append(f"{category}: {exc}")
-                    log.info("UET scrape failed for %s: %s", url, exc)
-        finally:
-            if should_close:
-                client.close()
+            now_iso = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
 
-        if collected:
-            articles = collected[:max_items]
-            payload: dict[str, Any] = {
-                "fetched_at": datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds"),
-                "source": "live_scrape",
-                "sources_checked": [u for _, u in self.urls],
-                "count": len(articles),
-                "articles": articles,
-            }
-            if errors:
-                payload["partial_errors"] = errors
-            self.save_cache(payload)
-            return payload
+            try:
+                if use_live_wp_api:
+                    sources_checked.append(UET_WP_REST_POSTS_URL)
+                    try:
+                        resp_wp = client.get(UET_WP_REST_POSTS_URL, timeout=max(self.timeout, 4.5))
+                        resp_wp.raise_for_status()
+                        for art in _parse_wp_rest_posts(resp_wp.json()):
+                            if art["url"] not in seen_urls:
+                                seen_urls.add(art["url"])
+                                collected.append(art)
+                    except Exception as exc:
+                        errors.append(f"WP REST API: {exc}")
+                        log.info("UET WP REST scrape failed: %s", exc)
 
-        # Offline / error fallback -> read cached snapshot
-        cached = self.load_cache()
-        articles = list(cached.get("articles") or [])[:max_items]
-        return {
-            "fetched_at": cached.get("fetched_at"),
-            "source": "cache_fallback" if articles else "cache_empty",
-            "sources_checked": [u for _, u in self.urls],
-            "count": len(articles),
-            "articles": articles,
-            "fallback_reason": "; ".join(errors) if errors else "Không cào được bài viết mới — đang dùng dữ liệu cache.",
-        }
+                if len(collected) < max_items:
+                    for category, url in self.urls:
+                        sources_checked.append(url)
+                        try:
+                            resp = client.get(url, timeout=self.timeout)
+                            resp.raise_for_status()
+                            parsed = _parse_articles_from_html(resp.text, category=category, base_url=url)
+                            for art in parsed:
+                                if art["url"] not in seen_urls:
+                                    seen_urls.add(art["url"])
+                                    collected.append(art)
+                        except Exception as exc:
+                            errors.append(f"{category}: {exc}")
+                            log.info("UET scrape failed for %s: %s", url, exc)
+            finally:
+                if should_close:
+                    client.close()
 
-    def get_latest_or_cached(self, limit: int = 10) -> dict[str, Any]:
-        """Return cached news immediately if present, otherwise perform a scrape attempt."""
-        cached = self.load_cache()
-        if cached.get("articles"):
-            articles = list(cached["articles"])[:limit]
+            if collected:
+                articles = collected[:max_items]
+                payload: dict[str, Any] = {
+                    "fetched_at": now_iso,
+                    "checked_at": now_iso,
+                    "source": "live_scrape",
+                    "sources_checked": sources_checked or [u for _, u in self.urls],
+                    "count": len(articles),
+                    "signature": _compute_signature(articles),
+                    "articles": articles,
+                }
+                if errors and not use_live_wp_api:
+                    payload["partial_errors"] = errors
+                elif errors and len(articles) < max_items:
+                    payload["partial_errors"] = errors
+                self.save_cache(payload)
+                return payload
+
+            # Offline / error fallback -> read cached snapshot
+            cached = self.load_cache()
+            articles = list(cached.get("articles") or [])[:max_items]
             return {
                 "fetched_at": cached.get("fetched_at"),
-                "source": cached.get("source") or "cache",
-                "sources_checked": cached.get("sources_checked") or [u for _, u in self.urls],
+                "checked_at": now_iso,
+                "source": "cache_fallback" if articles else "cache_empty",
+                "sources_checked": sources_checked or [u for _, u in self.urls],
                 "count": len(articles),
+                "signature": _compute_signature(articles),
                 "articles": articles,
+                "fallback_reason": "; ".join(errors) if errors else "Không cào được bài viết mới — đang dùng dữ liệu cache.",
             }
+
+    def get_latest_or_cached(
+        self,
+        limit: int = 10,
+        max_age_seconds: Optional[float] = None,
+    ) -> dict[str, Any]:
+        """Return cached news if fresh, otherwise perform a live scrape attempt."""
+        cached = self.load_cache()
+        articles = list(cached.get("articles") or [])
+        if articles:
+            is_fresh = True
+            if max_age_seconds is not None:
+                stamp = cached.get("checked_at") or cached.get("fetched_at")
+                if not stamp:
+                    is_fresh = False
+                else:
+                    try:
+                        dt = datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))
+                        age = (datetime.now(timezone.utc) - dt.astimezone(timezone.utc)).total_seconds()
+                        if age >= float(max_age_seconds):
+                            is_fresh = False
+                    except ValueError:
+                        is_fresh = False
+            if is_fresh:
+                sliced = articles[:limit]
+                return {
+                    "fetched_at": cached.get("fetched_at"),
+                    "checked_at": cached.get("checked_at") or cached.get("fetched_at"),
+                    "source": cached.get("source") or "cache",
+                    "sources_checked": cached.get("sources_checked") or [u for _, u in self.urls],
+                    "count": len(sliced),
+                    "signature": _compute_signature(sliced),
+                    "articles": sliced,
+                }
         return self.scrape_latest(limit=limit)
 

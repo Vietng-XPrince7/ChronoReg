@@ -1,0 +1,70 @@
+{
+  "updated_at": "2026-12-01T11:32:51+07:00",
+  "items": [
+    {
+      "id": "REQ-001",
+      "type": "appointment",
+      "student_id": "24020030",
+      "student_name": "BTS",
+      "title": "Xin hẹn gặp riêng cố vấn xếp lộ trình học lại môn nợ nền tảng",
+      "content": "Em đang bị nợ nhiều tín chỉ và có nguy cơ cảnh báo học vụ, em muốn xin hẹn gặp cô chiều Thứ 5 tuần này (14:00) tại Văn phòng Khoa E3 để nhờ cô tư vấn thứ tự học lại các môn tiên quyết (MAT1041, INT1008) ạ.",
+      "preferred_time": "2026-12-03 14:00",
+      "status": "done",
+      "priority": 1,
+      "advisor_note": "",
+      "created_at": "2026-12-01T08:30:00+07:00"
+    },
+    {
+      "id": "REQ-002",
+      "type": "appointment",
+      "student_id": "24020029",
+      "student_name": "Phạm Hoàng Dũng",
+      "title": "Xin lịch trao đổi 15 phút về kế hoạch tự học & giảm tải kỳ tới",
+      "content": "Em xin phép hẹn gặp cô sau giờ học sáng Thứ 6 (10:30) để báo cáo tình hình ôn tập các môn chưa đạt và xin ý kiến cô về số tín chỉ nên đăng ký học kỳ tới ạ.",
+      "preferred_time": "2026-12-04 10:30",
+      "status": "doing",
+      "priority": 1,
+      "advisor_note": "Đã nhận tin, dự kiến gặp tại Phòng tiếp SV Khoa CNTT.",
+      "created_at": "2026-12-01T09:05:00+07:00"
+    },
+    {
+      "id": "REQ-003",
+      "type": "question",
+      "student_id": "24020007",
+      "student_name": "Phan Mạnh Quỳnh",
+      "title": "Thắc mắc về điểm rèn luyện 69 điểm làm trượt học bổng KKHT",
+      "content": "Thưa cô, học kỳ này GPA của em đạt 3.40 nhưng điểm rèn luyện đang ghi nhận 69 điểm (< 70) nên bị trượt diện xét học bổng KKHT. Em muốn hỏi còn hạn nộp minh chứng rà soát lại ĐRL không và nộp ở đâu ạ?",
+      "preferred_time": "",
+      "status": "todo",
+      "priority": 1,
+      "advisor_note": "",
+      "created_at": "2026-12-01T09:40:00+07:00"
+    },
+    {
+      "id": "REQ-004",
+      "type": "question",
+      "student_id": "24020028",
+      "student_name": "Lê Cát Trọng Lý",
+      "title": "Thắc mắc giới hạn tín chỉ đăng ký khi GPA học kỳ dưới 2.00",
+      "content": "Cô ơi, GPA học kỳ vừa rồi của em dưới 2.00 (em chưa thuộc diện buộc thôi học) thì sang học kỳ chính tiếp theo em bị giới hạn đăng ký tối đa bao nhiêu tín chỉ theo quy chế QĐ 3626 ạ?",
+      "preferred_time": "",
+      "status": "todo",
+      "priority": 2,
+      "advisor_note": "",
+      "created_at": "2026-12-01T10:15:00+07:00"
+    },
+    {
+      "id": "REQ-005",
+      "type": "request",
+      "student_id": "24020025",
+      "student_name": "Nguyễn Thúc Thùy Tiên",
+      "title": "Yêu cầu xác nhận điều kiện đăng ký học vượt lên 24 tín chỉ",
+      "content": "Em hiện có GPA tích lũy trên 3.20 và không nợ học phần nào. Em gửi phiếu nhờ cô kiểm tra và hướng dẫn thủ tục xin đăng ký học vượt lên 24 tín chỉ ở học kỳ tới ạ.",
+      "preferred_time": "",
+      "status": "todo",
+      "priority": 2,
+      "advisor_note": "",
+      "created_at": "2026-12-01T10:50:00+07:00"
+    }
+  ]
+}

@@ -31,9 +31,11 @@ def _get_adapter() -> RAGEvalAdapter:
 
 
 def _clean_display_answer(text: str) -> str:
-    """Remove repeated synthetic cohort tags for cleaner human CLI display."""
-    s = re.sub(r"(?:\s*\((?:khóa\s+)?QH-20[12]\d\))+", "", text, flags=re.IGNORECASE)
-    s = re.sub(r"\s+", " ", s).strip(" ;")
+    """Remove repeated synthetic cohort tags while preserving Markdown line breaks for CLI display."""
+    s = re.sub(r"(?:[ \t]*\((?:khóa\s+)?QH-20[12]\d\))+", "", text, flags=re.IGNORECASE)
+    lines = [re.sub(r"[ \t]+", " ", ln).strip() for ln in s.splitlines()]
+    s = "\n".join(lines)
+    s = re.sub(r"\n{3,}", "\n\n", s).strip(" ;\n")
     return s
 
 
@@ -66,6 +68,7 @@ def answer(
             llm_sec["provider"] = provider
         if llm_model:
             llm_sec["model"] = llm_model
+            llm_sec["model_explicit"] = True
         use_cfg["llm"] = llm_sec
     top_k = int((use_cfg or {}).get("top_k", 4) or 4)
     preds = adapter.run_benchmark(
@@ -93,6 +96,9 @@ def answer(
         if not did or did in seen_docs:
             continue
         seen_docs.add(did)
+        if src.get("year_status") in ("external_kb", "open_world"):
+            enriched_sources.append(dict(src))
+            continue
         d_meta = adapter.retriever.doc_meta.get(did, {})
         enriched_sources.append({
             "doc_id": did,
@@ -109,6 +115,7 @@ def answer(
 
     raw_ans = res["predicted_answer"]
     final_ans = _clean_display_answer(raw_ans) if clean_display else raw_ans
+    ans_origin = res.get("answer_origin") or ("project_corpus" if res.get("cited_doc_ids") else "extractive_abstention")
 
     return {
         "answer": final_ans,
@@ -119,6 +126,8 @@ def answer(
         "cited_doc_ids": res.get("cited_doc_ids", []),
         "unreviewed_sources": res.get("unreviewed_sources", []),
         "llm_used": bool(res.get("llm_used", False)),
+        "answer_origin": ans_origin,
+        **({"comparison": res["comparison"]} if res.get("comparison") else {}),
         "latency_ms": res.get("latency_ms", 0.0),
         "mode": mode,
         "debug": {
@@ -127,7 +136,9 @@ def answer(
             "topic": inferred_topic,
             "academic_year": ay_label,
             "llm_used": bool(res.get("llm_used", False)),
+            "answer_origin": ans_origin,
             "reason": f"category={inferred_cat}, topic={inferred_topic or 'all'}, start_year={pred_year}",
+            **({"comparison": res["comparison"]} if res.get("comparison") else {}),
             **({"llm_error": res["llm_error"]} if res.get("llm_error") else {}),
         },
     }
@@ -145,20 +156,32 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument("--llm", action="store_true", help="Bắt buộc bật chế độ sinh câu trả lời bằng LLM (chrono_rag_llm)")
     ap.add_argument("--no-llm", action="store_true", help="Tắt LLM, chỉ dùng trích xuất nguyên văn (chrono_rag)")
+    ap.add_argument("--strict-corpus", action="store_true", help="Chỉ trả lời từ văn bản trong project, tắt tự sinh ngoài vùng dữ liệu")
+    ap.add_argument("--compare-external", action="store_true", help="Bắt buộc đối chiếu câu trả lời trong Data với Tri thức ngoài + Gemini và chọn bản tốt hơn")
+    ap.add_argument("--no-compare-external", action="store_true", help="Tắt cơ chế so sánh tự động với Tri thức ngoài")
     ap.add_argument("--provider", choices=["gemini", "local", "anthropic", "none"], default=None, help="Ghi đè llm.provider")
-    ap.add_argument("--model", default=None, help="Ghi đè tên model LLM (vd: gemini-2.5-flash, gemini-2.5-pro)")
+    ap.add_argument("--model", default=None, help="Ghi đè tên model LLM (vd: gemini-3-flash-preview)")
     ap.add_argument("--backend", choices=["bm25", "hybrid"], default="bm25")
     ap.add_argument("--json", action="store_true", help="Xuất kết quả dạng JSON")
     args = ap.parse_args(argv)
 
     load_dotenv_if_present()
     cfg = copy.deepcopy(load_config() or {})
-    if args.provider or args.model:
+    if args.provider or args.model or args.strict_corpus or args.compare_external or args.no_compare_external:
         llm_sec = dict(cfg.get("llm") or {})
         if args.provider:
             llm_sec["provider"] = args.provider
         if args.model:
             llm_sec["model"] = args.model
+            llm_sec["model_explicit"] = True
+        if args.strict_corpus:
+            llm_sec["open_world_fallback"] = False
+            llm_sec["compare_with_external"] = False
+        if args.compare_external:
+            llm_sec["compare_with_external"] = True
+            llm_sec["force_compare_external"] = True
+        if args.no_compare_external:
+            llm_sec["compare_with_external"] = False
         cfg["llm"] = llm_sec
 
     llm_ready = has_llm_credentials(cfg)

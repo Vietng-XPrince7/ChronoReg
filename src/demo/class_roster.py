@@ -486,9 +486,15 @@ def _build_roster_payload(data_dir: Path, *, seed: int | None = None) -> dict[st
         st["cohort"] = dynamic_meta["cohort"]
         st["major"] = dynamic_meta["major"]
 
+    stamp = _files_mtime_stamp(data_dir)
+    if stamp is not None and seed is None:
+        gen_iso = datetime.fromtimestamp(max(stamp) / 1_000_000_000, tz=timezone.utc).astimezone().isoformat(timespec="seconds")
+    else:
+        gen_iso = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
+
     roster: dict[str, Any] = {
         **dynamic_meta,
-        "generated_at": datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds"),
+        "generated_at": gen_iso,
         "seed": seed,
         "data_dir": str(data_dir),
         "courses": list(idx.mon_by_ma.values()),

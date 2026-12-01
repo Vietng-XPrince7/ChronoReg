@@ -869,6 +869,25 @@
     }
     .news-title:hover { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 2px; }
     .news-summary { font-size: 12.5px; color: var(--ink-secondary); line-height: 1.55; margin: 0; flex: 1; }
+    .news-live-badge {
+      display: inline-flex; align-items: center; gap: 6px;
+      font-size: 11.5px; font-weight: 600; color: var(--status-ok);
+      background: var(--status-ok-bg, rgba(22, 163, 74, 0.08));
+      border: 1px solid rgba(22, 163, 74, 0.25);
+      border-radius: 999px; padding: 3px 10px; margin-top: 6px;
+    }
+    .news-live-dot {
+      width: 7px; height: 7px; border-radius: 50%; background: var(--status-ok);
+      box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.2);
+    }
+    .news-new-pill {
+      background: var(--status-ok); color: #fff; font-size: 10px; font-weight: 700;
+      padding: 1px 6px; border-radius: 999px; margin-left: 6px; vertical-align: middle;
+    }
+    .news-card-footer {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-top: 6px; padding-top: 8px; border-top: 1px dashed var(--border);
+    }
 
     /* Right Inspector (Continuous Unified Hairline Ledger — NO nested cards) */
     .right-panel {
@@ -1239,6 +1258,11 @@
           <span>Tin tức trang 1 UET</span>
           <span class="nav-badge" id="navNewsCount">8</span>
         </button>
+        <button type="button" class="nav-item" id="navTodo" onclick="switchView('todo')">
+          <i data-lucide="calendar-check"></i>
+          <span>Todo &amp; Lịch hẹn SV</span>
+          <span class="nav-badge" id="navTodoCount">0</span>
+        </button>
       </nav>
 
       <div class="sidebar-footer">
@@ -1408,6 +1432,7 @@
               <div>
                 <h2>Tin tức và thông báo mới nhất trang 1 UET</h2>
                 <p id="newsSubtitle">Cào trang 1 từ mục Tin sinh viên và Đào tạo (tự động dùng cache cục bộ khi mất mạng)</p>
+                <div id="newsRealtimeBadge" class="news-live-badge"><span class="news-live-dot"></span><span id="newsRealtimeText">Đang kết nối luồng cập nhật realtime (45s)...</span></div>
               </div>
               <div class="panel-actions">
                 <button type="button" class="btn-outline" onclick="askAiAboutClass('Dựa trên thông báo mới nhất vừa cào trên trang chủ UET, có tin tức hay học bổng nào phù hợp để tôi nhắc các em trong lớp nộp hồ sơ không?')">
@@ -1423,6 +1448,115 @@
 
             <div class="news-grid" id="newsGrid">
               <div class="news-card"><p class="news-summary">Đang tải danh sách thông báo...</p></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 4: ADVISOR TODO LIST, APPOINTMENTS & STUDENT QUESTIONS -->
+      <section class="view-pane" id="viewTodo">
+        <div class="panel-scroll">
+          <div class="panel-inner">
+            <div class="panel-banner">
+              <div>
+                <h2>Bảng Todo Cố vấn — Lịch hẹn gặp Giảng viên &amp; Thắc mắc Sinh viên</h2>
+                <p id="todoSubtitle">Đồng bộ trực tiếp với CSDL Lịch công việc (/advisor/workspace) và Hộp thư yêu cầu lớp K69-CNTT1</p>
+              </div>
+              <div class="panel-actions">
+                <button type="button" class="btn-outline" onclick="askAiAboutClass('Kiểm tra bảng todo list công việc cố vấn xem hiện có yêu cầu nào đang mở, sinh viên nào muốn hẹn gặp giảng viên hay có thắc mắc, trở ngại gì cần xử lý không?')">
+                  <i data-lucide="sparkles" style="width:14px;height:14px;"></i>
+                  <span>Nhờ AI rà soát Todo &amp; Lịch hẹn</span>
+                </button>
+                <button type="button" class="btn-outline" onclick="toggleTodoAddForm()">
+                  <i data-lucide="plus-circle" style="width:14px;height:14px;"></i>
+                  <span>Thêm lịch hẹn / thắc mắc</span>
+                </button>
+                <a href="/advisor/workspace" class="btn-primary" style="text-decoration:none;display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:var(--radius-sm);font-size:12.5px;font-weight:600;">
+                  <span>Mở Bảng lịch (/advisor/workspace) →</span>
+                </a>
+              </div>
+            </div>
+
+            <div id="todoAddBox" class="table-card" style="display:none;padding:14px 16px;margin-bottom:14px;">
+              <div style="font-weight:600;margin-bottom:10px;font-size:13.5px;">Ghi nhận mới yêu cầu / lịch hẹn gặp giảng viên / thắc mắc của sinh viên</div>
+              <div style="display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:10px;margin-bottom:10px;">
+                <select id="todoNewStudent" style="padding:7px 9px;border:1px solid var(--border);border-radius:4px;font:inherit;font-size:12.5px;"></select>
+                <select id="todoNewType" style="padding:7px 9px;border:1px solid var(--border);border-radius:4px;font:inherit;font-size:12.5px;">
+                  <option value="appointment">📅 Muốn hẹn gặp giảng viên</option>
+                  <option value="question">❓ Thắc mắc quy chế / học tập</option>
+                  <option value="request">📝 Yêu cầu xác nhận / thủ tục</option>
+                </select>
+                <input id="todoNewTime" type="text" placeholder="Khung giờ hẹn (VD: 2026-12-05 14:00)" style="padding:7px 9px;border:1px solid var(--border);border-radius:4px;font:inherit;font-size:12.5px;">
+              </div>
+              <textarea id="todoNewContent" rows="2" placeholder="Nhập nội dung thắc mắc, yêu cầu hoặc lý do sinh viên muốn hẹn gặp cố vấn..." style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:4px;font:inherit;font-size:12.5px;margin-bottom:8px;"></textarea>
+              <div style="display:flex;gap:8px;justify-content:flex-end;">
+                <button type="button" class="btn-outline" onclick="toggleTodoAddForm()">Hủy</button>
+                <button type="button" class="btn-primary" onclick="submitNewTodoItem()">Lưu vào Bảng Todo</button>
+              </div>
+            </div>
+
+            <div class="kpi-grid">
+              <div class="kpi-card">
+                <div class="kpi-label">Tổng mục cần xử lý</div>
+                <div class="kpi-val" id="kpiTodoTotalOpen">0</div>
+                <div class="kpi-sub">Phiếu SV + Đầu việc kế hoạch</div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-label">Muốn hẹn gặp GV</div>
+                <div class="kpi-val" style="color:var(--accent-ink);" id="kpiTodoAppt">0</div>
+                <div class="kpi-sub">Phiếu xin hẹn &amp; lịch gặp riêng</div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-label">Thắc mắc chờ giải đáp</div>
+                <div class="kpi-val" style="color:var(--status-warn-ink);" id="kpiTodoQuestion">0</div>
+                <div class="kpi-sub">Câu hỏi quy chế, ĐRL, tín chỉ</div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-label">Tiến độ Kế hoạch Cố vấn</div>
+                <div class="kpi-val" style="color:var(--status-ok);" id="kpiTodoWsProgress">0/0</div>
+                <div class="kpi-sub">Đồng bộ SQLite /advisor/workspace</div>
+              </div>
+            </div>
+
+            <div class="table-card" style="margin-bottom:16px;">
+              <div style="padding:11px 14px;border-bottom:1px solid var(--border);font-weight:600;font-size:13.5px;">
+                1. Hộp thư Yêu cầu, Lịch hẹn gặp Giảng viên &amp; Thắc mắc từ Sinh viên
+              </div>
+              <table class="roster-table">
+                <thead>
+                  <tr>
+                    <th>Mã / Phân loại</th>
+                    <th>Sinh viên</th>
+                    <th>Nội dung yêu cầu / Lịch hẹn / Thắc mắc</th>
+                    <th>Trạng thái</th>
+                    <th>Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody id="todoStudentTableBody">
+                  <tr><td colspan="5" style="text-align:center;color:var(--ink-muted);padding:18px;">Đang tải dữ liệu Todo...</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="table-card">
+              <div style="padding:11px 14px;border-bottom:1px solid var(--border);font-weight:600;font-size:13.5px;">
+                2. Đầu việc trong Bảng lịch Kế hoạch Cố vấn (/advisor/workspace SQLite)
+              </div>
+              <table class="roster-table">
+                <thead>
+                  <tr>
+                    <th>Hạn dự kiến</th>
+                    <th>Ưu tiên</th>
+                    <th>Đầu việc &amp; Sinh viên</th>
+                    <th>Ghi chú / Mốc gặp lại</th>
+                    <th>Trạng thái</th>
+                    <th>Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody id="todoWorkspaceTableBody">
+                  <tr><td colspan="6" style="text-align:center;color:var(--ink-muted);padding:18px;">Đang tải bảng lịch...</td></tr>
+                </tbody>
+              </table>
             </div>
           </div>
         </div>
@@ -1797,12 +1931,15 @@
         chat: ['viewChat', 'navChat', 'Trợ lý Cố vấn AI'],
         roster: ['viewRoster', 'navRoster', 'Bảng điểm lớp K69-CNTT1'],
         news: ['viewNews', 'navNews', 'Tin tức trang 1 UET'],
+        todo: ['viewTodo', 'navTodo', 'Bảng Todo & Lịch hẹn SV'],
       };
       for (const [k, [vid, nid, title]] of Object.entries(views)) {
         document.getElementById(vid).classList.toggle('active', k === viewName);
         document.getElementById(nid).classList.toggle('active', k === viewName);
         if (k === viewName) document.getElementById('topbarTitle').textContent = title;
       }
+      if (viewName === 'news') loadNews(true);
+      if (viewName === 'todo') loadTodoBoard();
       refreshIcons();
     }
 
@@ -2137,9 +2274,32 @@
       }
     }
 
+    let activeRosterById = {};
+
     function askAiAboutClass(question, mssv = null) {
+      if (typeof advisorSending !== 'undefined' && advisorSending) return;
+      if (currentEngineMode !== 'auto') setEngineMode('auto');
+      if (typeof advisorContextToken !== 'undefined') advisorContextToken = null;
       document.getElementById('promptInput').value = question;
       handleSend(mssv);
+    }
+
+    function askAiForStudent(mssv) {
+      const sid = String(mssv || '').trim();
+      if (!sid) return;
+      const st = activeRosterById[sid] || {};
+      const fullName = st.full_name || st.ho_ten || sid;
+      const owed = Number(st.owed_credits ?? st.tin_chi_no ?? 0);
+      const q = owed > 0
+        ? `Tổng quan tình hình học tập, chuẩn bị buổi gặp, việc nên ưu tiên hỗ trợ và lộ trình học lại mỗi đợt tối đa 6 tín chỉ cho sinh viên ${fullName} (${sid}).`
+        : `Tổng quan tình hình học tập, chuẩn bị buổi gặp và việc nên ưu tiên hỗ trợ cho sinh viên ${fullName} (${sid}).`;
+      askAiAboutClass(q, sid);
+    }
+
+    function askAiAboutNewsItem(btn) {
+      const title = String(btn?.dataset?.title || '').trim();
+      if (!title) return;
+      askAiAboutClass(`Phân tích chi tiết thông báo mới cào từ UET: "${title}" và gợi ý các việc cố vấn cần lưu ý hoặc nhắc sinh viên lớp K69-CNTT1.`);
     }
 
     function extractAdvisorInitials(name) {
@@ -2205,6 +2365,9 @@
       document.getElementById('rosterSubtitle').textContent =
         `Lớp ${classId}, Ngành ${major}, Cố vấn: ${advisor} — Cập nhật: ${roster.generated_at || '—'}`;
 
+      activeRosterById = Object.fromEntries(
+        (roster.students || []).map(st => [String(st.student_id || st.mssv || ''), st])
+      );
       const tbody = document.getElementById('rosterTableBody');
       tbody.innerHTML = (roster.students || []).map(st => {
         const ev = st.assessment || {};
@@ -2236,7 +2399,7 @@
             <td class="mono num" style="font-weight:600;color:${drlColor};">${escapeHtml(st.drl)}</td>
             <td class="mono num">${acc} / <span style="color:${owedColor};font-weight:600;">${owed}</span></td>
             <td><div class="status-tags">${notes.join('')}</div></td>
-            <td><button type="button" class="btn-outline" style="padding:4px 9px;font-size:11.5px;" onclick="askAiAboutClass('Kiểm tra tình trạng học tập và điều kiện xét học bổng, học vượt của sinh viên ${escapeHtml(st.full_name)} (${escapeHtml(st.student_id)})?', '${escapeHtml(st.student_id)}')">Hỏi AI</button></td>
+            <td><button type="button" class="btn-outline" style="padding:4px 9px;font-size:11.5px;" data-mssv="${escapeHtml(st.student_id)}" onclick="askAiForStudent(this.dataset.mssv)">Hỏi AI</button></td>
           </tr>
         `;
       }).join('');
@@ -2278,32 +2441,61 @@
       }
     }
 
+    let seenNewsUrls = new Set();
+    let newsInitialized = false;
+    let newsEventSource = null;
+    let newsPollTimer = null;
+
+    function formatClockTime(isoStr) {
+      if (!isoStr) return new Date().toLocaleTimeString('vi-VN');
+      const d = new Date(isoStr);
+      return Number.isNaN(d.getTime()) ? String(isoStr) : d.toLocaleTimeString('vi-VN');
+    }
+
+    function updateNewsRealtimeStatus(text) {
+      const el = document.getElementById('newsRealtimeText');
+      if (el) el.textContent = text;
+    }
+
     function renderNews(payload) {
       const arts = payload.articles || [];
       document.getElementById('navNewsCount').textContent = arts.length;
-      const srcLabel = payload.source === 'live_scrape' ? 'Cào trực tiếp (Live Trang 1 UET)' : 'Dữ liệu Cache Offline';
+      const srcLabel = payload.source === 'live_scrape' ? 'Cào trực tiếp (Live UET)' : 'Dữ liệu Cache Offline';
+      const checkedClock = formatClockTime(payload.checked_at || payload.fetched_at);
       document.getElementById('newsSubtitle').textContent =
-        `Nguồn: ${srcLabel}, Thời điểm: ${payload.fetched_at || '—'}, Tổng ${arts.length} bài viết`;
+        `Nguồn: ${srcLabel}, Cập nhật dữ liệu: ${payload.fetched_at || '—'}, Tổng ${arts.length} bài viết`;
+      updateNewsRealtimeStatus(`Realtime Auto-Crawl (45s) • Quét lần cuối lúc ${checkedClock}`);
       const grid = document.getElementById('newsGrid');
       if (!arts.length) {
         grid.innerHTML = '<div class="news-card"><p class="news-summary">Chưa có tin tức nào.</p></div>';
         return;
       }
-      grid.innerHTML = arts.map(a => `
+      grid.innerHTML = arts.map(a => {
+        const urlStr = String(a.url || '');
+        const isNew = newsInitialized && urlStr && !seenNewsUrls.has(urlStr);
+        if (urlStr) seenNewsUrls.add(urlStr);
+        return `
         <article class="news-card">
           <div class="news-meta">
-            <span class="news-cat">${escapeHtml(a.category || 'UET')}</span>
+            <span class="news-cat">${escapeHtml(a.category || 'UET')}${isNew ? '<span class="news-new-pill">MỚI</span>' : ''}</span>
             <span class="mono">${escapeHtml(a.date || '')}</span>
           </div>
-          <a class="news-title" href="${escapeHtml(a.url || '#')}" target="_blank" rel="noopener noreferrer">${escapeHtml(a.title || '')}</a>
+          <a class="news-title" href="${escapeHtml(urlStr || '#')}" target="_blank" rel="noopener noreferrer">${escapeHtml(a.title || '')}</a>
           <p class="news-summary">${escapeHtml(a.summary || '')}</p>
+          <div class="news-card-footer">
+            <span style="font-size:11px;color:var(--ink-muted);">Cổng thông tin ĐHCN - ĐHQGHN</span>
+            <button type="button" class="btn-outline" style="padding:3px 9px;font-size:11.5px;" data-title="${escapeHtml(a.title || '')}" onclick="askAiAboutNewsItem(this)">Hỏi AI</button>
+          </div>
         </article>
-      `).join('');
+      `;
+      }).join('');
+      newsInitialized = true;
     }
 
-    async function loadNews() {
+    async function loadNews(realtime = false) {
       try {
-        const res = await fetch('/api/latest-news');
+        const url = realtime ? '/api/latest-news?realtime=1&max_age=45' : '/api/latest-news?realtime=1&max_age=30';
+        const res = await fetch(url, { cache: 'no-store' });
         if (res.ok) renderNews(await res.json());
       } catch (_) {}
     }
@@ -2311,12 +2503,38 @@
     async function scrapeLatestNews() {
       const btn = document.getElementById('btnScrapeLatest');
       btn.disabled = true;
+      updateNewsRealtimeStatus('Đang cào dữ liệu trực tiếp từ cổng thông tin UET...');
       try {
-        const res = await fetch('/api/scrape-latest', { method: 'POST' });
+        const res = await fetch('/api/scrape-latest', { method: 'POST', cache: 'no-store' });
         if (res.ok) renderNews(await res.json());
       } finally {
         btn.disabled = false;
       }
+    }
+
+    function startRealtimeNewsSync() {
+      if (typeof EventSource !== 'undefined' && !newsEventSource) {
+        try {
+          newsEventSource = new EventSource('/api/latest-news/stream?interval_seconds=45');
+          newsEventSource.addEventListener('news', ev => {
+            try { renderNews(JSON.parse(ev.data)); } catch (_) {}
+          });
+          newsEventSource.onerror = () => {
+            try { newsEventSource.close(); } catch (_) {}
+            newsEventSource = null;
+          };
+        } catch (_) {
+          newsEventSource = null;
+        }
+      }
+      if (!newsPollTimer) {
+        newsPollTimer = setInterval(() => {
+          if (!document.hidden) loadNews(true);
+        }, 45000);
+      }
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) loadNews(true);
+      });
     }
 
     async function loadSampleQuestions() {
@@ -2398,10 +2616,136 @@
       applyChatWallpaperState(enabled);
     })();
 
+    function toggleTodoAddForm() {
+      const box = document.getElementById('todoAddBox');
+      if (!box) return;
+      const showing = box.style.display === 'none';
+      box.style.display = showing ? 'block' : 'none';
+      if (showing) {
+        const sel = document.getElementById('todoNewStudent');
+        if (sel && !sel.options.length) {
+          const entries = Object.values(activeRosterById);
+          sel.innerHTML = entries.map(s => `<option value="${escapeHtml(s.student_id)}">${escapeHtml(s.student_id)} — ${escapeHtml(s.full_name)}</option>`).join('');
+        }
+      }
+    }
+
+    function renderTodoBoard(board) {
+      const c = board.counts || {};
+      const badge = document.getElementById('navTodoCount');
+      if (badge) badge.textContent = c.total_open ?? 0;
+      const elOpen = document.getElementById('kpiTodoTotalOpen');
+      if (elOpen) elOpen.textContent = c.total_open ?? 0;
+      const elAppt = document.getElementById('kpiTodoAppt');
+      if (elAppt) elAppt.textContent = c.appointments_open ?? 0;
+      const elQ = document.getElementById('kpiTodoQuestion');
+      if (elQ) elQ.textContent = c.questions_open ?? 0;
+      const elWs = document.getElementById('kpiTodoWsProgress');
+      if (elWs) elWs.textContent = `${c.workspace_done ?? 0}/${c.workspace_total ?? 0}`;
+
+      const sBody = document.getElementById('todoStudentTableBody');
+      const items = board.student_items || [];
+      if (sBody) {
+        sBody.innerHTML = items.length ? items.map(it => {
+          const typeTone = it.type === 'appointment' ? 'brass' : (it.type === 'question' ? 'warn' : 'ok');
+          const slotHtml = it.preferred_time ? `<div class="mono" style="font-size:11.5px;color:var(--accent-ink);margin-top:3px;">⏰ Xin hẹn: ${escapeHtml(it.preferred_time)}</div>` : '';
+          const noteHtml = it.advisor_note ? `<div style="font-size:11.5px;color:var(--ink-muted);margin-top:3px;">Ghi chú GV: ${escapeHtml(it.advisor_note)}</div>` : '';
+          return `
+            <tr class="${it.status === 'done' ? 'row-ok' : 'row-neutral'}">
+              <td><div class="mono" style="font-weight:700;font-size:12px;">${escapeHtml(it.id)}</div><span class="status-inline ${typeTone}">${escapeHtml(it.type_label)}</span></td>
+              <td><strong>${escapeHtml(it.student_name)}</strong><div class="mono" style="font-size:11.5px;color:var(--ink-muted);">${escapeHtml(it.student_id)}</div></td>
+              <td><div style="font-weight:600;margin-bottom:2px;">${escapeHtml(it.title)}</div><div style="font-size:12.5px;color:var(--ink-secondary);">${escapeHtml(it.content)}</div>${slotHtml}${noteHtml}</td>
+              <td>
+                <select data-id="${escapeHtml(it.id)}" onchange="updateTodoItemStatus(this.dataset.id, this.value)" style="padding:4px 7px;border:1px solid var(--border);border-radius:4px;font-size:12px;background:var(--surface-pure);">
+                  <option value="todo" ${it.status === 'todo' ? 'selected' : ''}>Chưa xử lý</option>
+                  <option value="doing" ${it.status === 'doing' ? 'selected' : ''}>Đang xử lý / Đã hẹn</option>
+                  <option value="blocked" ${it.status === 'blocked' ? 'selected' : ''}>Có vướng mắc</option>
+                  <option value="done" ${it.status === 'done' ? 'selected' : ''}>Hoàn thành</option>
+                </select>
+              </td>
+              <td><button type="button" class="btn-outline" style="padding:4px 9px;font-size:11.5px;" data-id="${escapeHtml(it.id)}" data-title="${escapeHtml(it.title)}" onclick="askAiAboutTodoItem(this.dataset.id, this.dataset.title)">Hỏi AI xử lý</button></td>
+            </tr>
+          `;
+        }).join('') : '<tr><td colspan="5" style="text-align:center;color:var(--ink-muted);padding:16px;">Chưa có phiếu yêu cầu nào.</td></tr>';
+      }
+
+      const wBody = document.getElementById('todoWorkspaceTableBody');
+      const wsTasks = (board.workspace && board.workspace.tasks) || [];
+      if (wBody) {
+        wBody.innerHTML = wsTasks.length ? wsTasks.map(t => {
+          const prioCls = t.priority === 1 ? 'danger' : (t.priority === 2 ? 'warn' : 'neutral');
+          const stCls = t.status === 'done' ? 'ok' : (t.status === 'doing' ? 'brass' : (t.is_overdue ? 'danger' : 'neutral'));
+          const who = t.student_id ? `<div class="mono" style="font-size:11.5px;color:var(--ink-muted);">${escapeHtml(t.student_name ? t.student_name + ' (' + t.student_id + ')' : t.student_id)}</div>` : `<div style="font-size:11.5px;color:var(--ink-muted);">${escapeHtml(t.owner || 'Cố vấn')}</div>`;
+          const noteInfo = [
+            t.review ? `Hẹn gặp lại: ${escapeHtml(t.review)}` : '',
+            t.note ? `Ghi chú: ${escapeHtml(t.note)}` : escapeHtml(t.criterion || '')
+          ].filter(Boolean).join(' • ');
+          const actionBtn = t.student_id
+            ? `<button type="button" class="btn-outline" style="padding:4px 9px;font-size:11.5px;" data-mssv="${escapeHtml(t.student_id)}" onclick="askAiForStudent(this.dataset.mssv)">Hỏi AI</button>`
+            : `<button type="button" class="btn-outline" style="padding:4px 9px;font-size:11.5px;" onclick="askAiAboutClass('Kiểm tra tiến độ các đầu việc trên bảng todo list công việc cố vấn.')">Rà soát</button>`;
+          return `
+            <tr class="${t.is_overdue ? 'row-danger' : 'row-neutral'}">
+              <td class="mono" style="font-weight:600;white-space:nowrap;">${escapeHtml(t.due || '—')}${t.is_overdue ? '<div style="color:var(--status-danger);font-size:11px;">Quá hạn</div>' : ''}</td>
+              <td><span class="status-inline ${prioCls}">P${escapeHtml(t.priority || 2)}</span></td>
+              <td><strong>${escapeHtml(t.title)}</strong>${who}</td>
+              <td style="font-size:12px;color:var(--ink-secondary);">${noteInfo}</td>
+              <td><span class="status-inline ${stCls}">${escapeHtml(t.status_label || t.status)}</span></td>
+              <td>${actionBtn}</td>
+            </tr>
+          `;
+        }).join('') : '<tr><td colspan="6" style="text-align:center;color:var(--ink-muted);padding:16px;">Chưa có kế hoạch trong /advisor/workspace. Bấm "Mở Bảng lịch (/advisor/workspace)" để tạo kế hoạch.</td></tr>';
+      }
+    }
+
+    async function loadTodoBoard() {
+      try {
+        const res = await fetch('/api/todo-board', { cache: 'no-store' });
+        if (res.ok) renderTodoBoard(await res.json());
+      } catch (_) {}
+    }
+
+    async function submitNewTodoItem() {
+      const sid = document.getElementById('todoNewStudent')?.value || '';
+      const type = document.getElementById('todoNewType')?.value || 'question';
+      const preferred_time = document.getElementById('todoNewTime')?.value || '';
+      const content = (document.getElementById('todoNewContent')?.value || '').trim();
+      if (!content) return;
+      try {
+        const res = await fetch('/api/todo-board/items', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ student_id: sid, type, preferred_time, content }),
+        });
+        if (res.ok) {
+          document.getElementById('todoNewContent').value = '';
+          document.getElementById('todoNewTime').value = '';
+          document.getElementById('todoAddBox').style.display = 'none';
+          renderTodoBoard(await res.json());
+        }
+      } catch (_) {}
+    }
+
+    async function updateTodoItemStatus(itemId, status) {
+      try {
+        const res = await fetch(`/api/todo-board/items/${encodeURIComponent(itemId)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status }),
+        });
+        if (res.ok) renderTodoBoard(await res.json());
+      } catch (_) {}
+    }
+
+    function askAiAboutTodoItem(itemId, title) {
+      askAiAboutClass(`Kiểm tra mục [${itemId}] trên bảng todo list ("${title}") và đề xuất hướng xử lý, câu trả lời quy chế hoặc lịch hẹn phù hợp cho sinh viên.`);
+    }
+
     setEngineMode('auto');
     checkEngineStatus();
     loadRoster();
-    loadNews();
+    loadNews(true);
+    startRealtimeNewsSync();
+    loadTodoBoard();
     loadSampleQuestions();
     refreshIcons();
   </script>

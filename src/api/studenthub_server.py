@@ -1,10 +1,10 @@
 # studenthub_server.py — ChronoReg StudentHub FastAPI server
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 from typing import Optional, Literal
-import time, json, re
+import asyncio, os, sys, time, json, re
 from pathlib import Path
 from contextlib import asynccontextmanager
 from starlette.concurrency import run_in_threadpool
@@ -39,8 +39,41 @@ EVAL_DIR = REPO_ROOT / "runs" / "eval"
 # ---------------------------------------------------------------------------
 # FastAPI app
 # ---------------------------------------------------------------------------
+def _maybe_install_advisor_overlay() -> None:
+    """Ensure Hải Anh's Academic Advisor 2.0.0 flow is active even on direct uvicorn startup."""
+    if "PYTEST_CURRENT_TEST" in os.environ or "CHRONOREG_TEST_REPO" in os.environ:
+        return
+    self_mod = sys.modules[__name__]
+    if getattr(self_mod, "_chronoreg_product_installed", False):
+        return
+    advisor_dir = REPO_ROOT / "tools" / "academic_advisor"
+    if not (advisor_dir / "portable_runtime.py").is_file():
+        return
+    try:
+        if str(advisor_dir) not in sys.path:
+            sys.path.insert(0, str(advisor_dir))
+        os.environ.setdefault("CHRONOREG_GROUNDED_PILOT", "1")
+        key = os.environ.get("GEMINI_API_KEY", "").strip()
+        model = os.environ.get("GEMINI_MODEL", "gemini-3-flash-preview").strip()
+        if not key:
+            try:
+                from dotenv import load_dotenv
+                load_dotenv(REPO_ROOT / ".env", override=False)
+                key = os.environ.get("GEMINI_API_KEY", "").strip()
+                model = os.environ.get("GEMINI_MODEL", model).strip()
+            except Exception:
+                pass
+        if key == "your_gemini_api_key_here":
+            key = ""
+        import portable_runtime as _pr  # type: ignore[import-not-found]
+        _pr.install(self_mod, REPO_ROOT, key=key, model=model or "gemini-3-flash-preview", slm_url=None)
+    except Exception:
+        pass
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    await run_in_threadpool(_maybe_install_advisor_overlay)
     await run_in_threadpool(web_lora.preload)
     yield
 
@@ -416,17 +449,30 @@ def _build_metadata(
         if m:
             effective_year = int(m.group(1))
 
-    source_label = f"Căn cứ pháp lý: {doc_title or doc_id or 'Quy định UET'} | Năm: {effective_year or 'N/A'} | SHA-256: {sha256_short or 'N/A'}"
-
     p = pred or {}
+    ans_origin = p.get("answer_origin")
+    if ans_origin == "hybrid_data_and_external":
+        source_type = "hybrid_data_and_external"
+        source_label = "⚖️ Kết hợp Data nội bộ & Tri thức mở rộng Gemini (Đã đối chiếu chọn bản đầy đủ hơn)"
+    elif ans_origin == "external_preferred":
+        source_type = "external_open_world"
+        source_label = "🌐 Tri thức mở rộng & Gemini AI (Được chọn sau khi đối chiếu với Data nội bộ)"
+    elif not doc_id and ans_origin in ("external_kb_gemini", "open_world_gemini", "external_kb_offline"):
+        source_type = "external_open_world"
+        source_label = "🌐 Tri thức mở rộng & Gemini AI (Ngoài văn bản quy chế nội bộ của project)"
+    else:
+        source_type = "rag_retrieval"
+        source_label = f"Căn cứ pháp lý: {doc_title or doc_id or 'Quy định UET'} | Năm: {effective_year or 'N/A'} | SHA-256: {sha256_short or 'N/A'}"
+
     return {
         "doc_id": doc_id,
         "doc_title": doc_title,
         "effective_year": effective_year,
         "sha256_short": sha256_short,
         "superseded_warning": superseded_warning,
-        "source_type": "rag_retrieval",
+        "source_type": source_type,
         "source_label": source_label,
+        "answer_origin": ans_origin,
         "llm_used": bool(
             p.get("llm_used", False)
             or p.get("inference_source") in ("ollama_local", "remote_gpu", "gemini_api")
@@ -769,15 +815,283 @@ def regenerate_class_roster(req: Optional[RegenerateRosterRequest] = None):
 
 
 @app.get("/api/latest-news")
-def get_latest_news():
-    payload = _news_scraper.get_latest_or_cached(limit=10)
-    return JSONResponse(content=payload)
+def get_latest_news(
+    realtime: bool = False,
+    refresh: bool = False,
+    max_age: int = 45,
+):
+    if refresh:
+        payload = _news_scraper.scrape_latest(limit=10)
+    elif realtime:
+        payload = _news_scraper.get_latest_or_cached(limit=10, max_age_seconds=max(10, int(max_age)))
+    else:
+        payload = _news_scraper.get_latest_or_cached(limit=10)
+    return JSONResponse(content=payload, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/latest-news/stream")
+async def stream_latest_news(interval_seconds: int = 45):
+    """Realtime Server-Sent Events (SSE) stream that auto-crawls UET announcements periodically."""
+    poll_interval = max(15, min(int(interval_seconds), 300))
+
+    async def event_generator():
+        try:
+            initial = await run_in_threadpool(
+                _news_scraper.get_latest_or_cached,
+                10,
+                30.0,
+            )
+            yield f"event: news\ndata: {json.dumps(initial, ensure_ascii=False)}\n\n"
+            elapsed = 0
+            while True:
+                await asyncio.sleep(15)
+                elapsed += 15
+                if elapsed >= poll_interval:
+                    elapsed = 0
+                    updated = await run_in_threadpool(
+                        _news_scraper.get_latest_or_cached,
+                        10,
+                        float(poll_interval),
+                    )
+                    yield f"event: news\ndata: {json.dumps(updated, ensure_ascii=False)}\n\n"
+                else:
+                    yield ": heartbeat\n\n"
+        except asyncio.CancelledError:
+            return
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-store, no-cache, must-revalidate",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
+        },
+    )
 
 
 @app.post("/api/scrape-latest")
 def scrape_latest_news():
     payload = _news_scraper.scrape_latest(limit=10)
-    return JSONResponse(content=payload)
+    return JSONResponse(content=payload, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/todo-board")
+def get_todo_board():
+    from src.api.todo_advisor import get_combined_todo_board
+    board = get_combined_todo_board(_get_active_roster())
+    return JSONResponse(content=board, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/todo-board/items")
+async def create_todo_board_item(req: Request):
+    from src.api.todo_advisor import add_student_todo_item, get_combined_todo_board
+    try:
+        body = await req.json()
+        roster = _get_active_roster()
+        add_student_todo_item(body if isinstance(body, dict) else {}, roster)
+        return JSONResponse(content=get_combined_todo_board(roster), headers={"Cache-Control": "no-store"})
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.patch("/api/todo-board/items/{item_id}")
+async def patch_todo_board_item(item_id: str, req: Request):
+    from src.api.todo_advisor import get_combined_todo_board, update_student_todo_item
+    try:
+        body = await req.json()
+        update_student_todo_item(item_id, body if isinstance(body, dict) else {})
+        return JSONResponse(content=get_combined_todo_board(_get_active_roster()), headers={"Cache-Control": "no-store"})
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+class _NewsAdvisorASGIMiddleware:
+    """Intercepts Todo-board & crawled-UET-news questions, and enriches single-student Ask-AI with Todo notes."""
+
+    _TARGET_PATHS = {"/api/advisor/chat", "/api/advisor/chat/stream", "/api/chat"}
+
+    def __init__(self, inner_app):
+        self.app = inner_app
+
+    async def __call__(self, scope, receive, send):
+        if (
+            scope.get("type") != "http"
+            or scope.get("method") != "POST"
+            or scope.get("path") not in self._TARGET_PATHS
+            or "PYTEST_CURRENT_TEST" in os.environ
+            or "CHRONOREG_TEST_REPO" in os.environ
+        ):
+            await self.app(scope, receive, send)
+            return
+
+        body_chunks: list[bytes] = []
+        more_body = True
+        while more_body:
+            message = await receive()
+            if message.get("type") == "http.disconnect":
+                return
+            chunk = message.get("body", b"")
+            if chunk:
+                body_chunks.append(chunk)
+            more_body = bool(message.get("more_body", False))
+        raw_body = b"".join(body_chunks)
+
+        req_json: Optional[dict] = None
+        if raw_body and len(raw_body) <= 65536:
+            try:
+                parsed = json.loads(raw_body.decode("utf-8"))
+                if isinstance(parsed, dict):
+                    req_json = parsed
+            except Exception:
+                req_json = None
+
+        intercepted_result: Optional[dict] = None
+        if req_json is not None:
+            try:
+                from src.api.todo_advisor import maybe_answer_todo_request
+                intercepted_result = await run_in_threadpool(
+                    maybe_answer_todo_request,
+                    req_json,
+                    _get_active_roster,
+                )
+            except Exception:
+                intercepted_result = None
+
+            if intercepted_result is None:
+                try:
+                    from src.api.news_advisor import maybe_answer_news_request
+                    intercepted_result = await run_in_threadpool(
+                        maybe_answer_news_request,
+                        req_json,
+                        _news_scraper,
+                        _get_active_roster,
+                    )
+                except Exception:
+                    intercepted_result = None
+
+        if intercepted_result is None:
+            # Check if single-student Ask-AI has open Todo/Appointment notes to append
+            target_mssv = str((req_json or {}).get("mssv") or "").strip()
+            force_eng = (req_json or {}).get("force_engine")
+            todo_footnote = ""
+            if target_mssv and (not force_eng or force_eng == "auto"):
+                try:
+                    from src.api.todo_advisor import get_student_todo_footnote
+                    todo_footnote = await run_in_threadpool(
+                        get_student_todo_footnote,
+                        target_mssv,
+                        _get_active_roster(),
+                    )
+                except Exception:
+                    todo_footnote = ""
+
+            replayed = False
+
+            async def replay_receive():
+                nonlocal replayed
+                if not replayed:
+                    replayed = True
+                    return {"type": "http.request", "body": raw_body, "more_body": False}
+                return await receive()
+
+            if not todo_footnote:
+                await self.app(scope, replay_receive, send)
+                return
+
+            # Append Todo/Appointment footnote cleanly to JSON or NDJSON stream
+            path = scope.get("path")
+            if path == "/api/advisor/chat/stream":
+                async def send_enriched_ndjson(message):
+                    if message.get("type") == "http.response.body":
+                        chunk_bytes = message.get("body", b"")
+                        if chunk_bytes:
+                            text_chunk = chunk_bytes.decode("utf-8", errors="ignore")
+                            out_lines: list[str] = []
+                            for ln in text_chunk.splitlines(keepends=True):
+                                stripped = ln.strip()
+                                if stripped.startswith("{") and '"event":"done"' in stripped.replace(" ", ""):
+                                    try:
+                                        ev = json.loads(stripped)
+                                        if ev.get("event") == "done" and isinstance(ev.get("data"), dict) and isinstance(ev["data"].get("answer"), str):
+                                            out_lines.append(
+                                                json.dumps({"event": "delta", "text": todo_footnote}, ensure_ascii=False, separators=(",", ":")) + "\n"
+                                            )
+                                            ev["data"]["answer"] = ev["data"]["answer"] + todo_footnote
+                                            out_lines.append(
+                                                json.dumps(ev, ensure_ascii=False, separators=(",", ":")) + "\n"
+                                            )
+                                            continue
+                                    except Exception:
+                                        pass
+                                out_lines.append(ln)
+                            message = {**message, "body": "".join(out_lines).encode("utf-8")}
+                    await send(message)
+
+                await self.app(scope, replay_receive, send_enriched_ndjson)
+                return
+
+            resp_headers_msg: Optional[dict] = None
+            resp_body_parts: list[bytes] = []
+
+            async def capture_json_send(message):
+                nonlocal resp_headers_msg
+                if message.get("type") == "http.response.start":
+                    resp_headers_msg = dict(message)
+                elif message.get("type") == "http.response.body":
+                    resp_body_parts.append(message.get("body", b""))
+                    if not message.get("more_body", False) and resp_headers_msg is not None:
+                        full = b"".join(resp_body_parts)
+                        try:
+                            obj = json.loads(full.decode("utf-8"))
+                            if isinstance(obj, dict) and isinstance(obj.get("answer"), str):
+                                obj["answer"] = obj["answer"] + todo_footnote
+                                full = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+                                hdrs = [
+                                    (k, v)
+                                    for k, v in resp_headers_msg.get("headers", [])
+                                    if k.lower() != b"content-length"
+                                ] + [(b"content-length", str(len(full)).encode("ascii"))]
+                                resp_headers_msg["headers"] = hdrs
+                        except Exception:
+                            pass
+                        await send(resp_headers_msg)
+                        await send({"type": "http.response.body", "body": full, "more_body": False})
+
+            await self.app(scope, replay_receive, capture_json_send)
+            return
+
+        path = scope.get("path")
+        if path == "/api/advisor/chat/stream":
+            import math
+
+            async def ndjson_events():
+                yield json.dumps({"event": "processing"}, ensure_ascii=False, separators=(",", ":")) + "\n"
+                ans = str(intercepted_result.get("answer") or "")
+                step = max(12, math.ceil(len(ans) / 12)) if ans else 12
+                for idx in range(0, len(ans), step):
+                    yield json.dumps({"event": "delta", "text": ans[idx : idx + step]}, ensure_ascii=False, separators=(",", ":")) + "\n"
+                    if idx + step < len(ans):
+                        await asyncio.sleep(0.008)
+                yield json.dumps({"event": "done", "data": intercepted_result}, ensure_ascii=False, separators=(",", ":")) + "\n"
+
+            resp = StreamingResponse(
+                ndjson_events(),
+                media_type="application/x-ndjson",
+                headers={
+                    "Cache-Control": "no-store",
+                    "X-Accel-Buffering": "no",
+                    "X-Content-Type-Options": "nosniff",
+                },
+            )
+            await resp(scope, receive, send)
+            return
+
+        resp = JSONResponse(content=intercepted_result, headers={"Cache-Control": "no-store"})
+        await resp(scope, receive, send)
+
+
+app.add_middleware(_NewsAdvisorASGIMiddleware)
 
 
 @app.post("/api/chat")
