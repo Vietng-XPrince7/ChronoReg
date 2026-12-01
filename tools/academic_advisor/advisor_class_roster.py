@@ -56,7 +56,10 @@ def get_course(n,r):
     hits=[]
     for c in r.get('courses') or []:
         code=norm(c.get('ma_mon')); title=norm(c.get('ten_mon'))
-        if any(x and has(n,re.escape(x)) for x in [code,title]+aliases.get(title,[])):hits.append(c)
+        # The Vietnamese interrogative “ai” is not the AI course. Require a
+        # course/grade marker for that ambiguous abbreviation.
+        names=[code,title]+[a for a in aliases.get(title,[]) if a!='ai' or has(n,r'mon ai|hoc phan ai|diem ai')]
+        if any(x and has(n,re.escape(x)) for x in names):hits.append(c)
     return hits
 
 def row_text(g,c):
@@ -66,6 +69,59 @@ def semester(q):
     m=re.search(r'(?<!\d)(20\d{2}\.[123])(?!\d)',q)
     return m[1] if m else None
 
+# Explicit table-analysis requests: no model, no changes to the roster.
+# Keep the grammar intentionally bounded and avoid guessing unsupported filters.
+TABLE_SCOPE=r'bang sinh vien|bang du lieu sinh vien|bang ho so sinh vien|bang du lieu lop|danh sach 30 sinh vien'
+ANALYSIS_WORDS=r'phan tich|nhan xet|danh gia tong quan|tong hop|bao cao tong quan'
+FILTER_FIELDS={'gpa':'gpa_semester','cpa':'cpa','drl':'drl','diem rl':'drl','diem ren luyen':'drl','no tc':'owed_credits','no tin chi':'owed_credits','tin chi no':'owed_credits','tin chi tich luy':'accumulated_credits','tc tich luy':'accumulated_credits'}
+FILTER_OPS={'<':lambda a,b:a<b,'>':lambda a,b:a>b,'<=':lambda a,b:a<=b,'>=':lambda a,b:a>=b,'=':lambda a,b:a==b,'duoi':lambda a,b:a<b,'tren':lambda a,b:a>b,'it nhat':lambda a,b:a>=b,'khong qua':lambda a,b:a<=b,'tu':lambda a,b:a>=b,'bang':lambda a,b:a==b,'cao hon':lambda a,b:a>b,'thap hon':lambda a,b:a<b}
+
+def table_analysis(q,n,scope,people,rows,roster,hk,current,cat,courses,result,reject):
+    if cat or courses or has(n,r'quy che|quy dinh|tot nghiep|hoc phi|tuyen sinh|chuan dau ra|can cu|theo dieu|ngoai le|dac cach|ky luat|buoc thoi hoc'):return None
+    if re.search(r'\b20\d{2}\b',n) and not hk:return None
+    if hk and hk!=current:return None
+    if not scope and not people:return None
+    raw=''.join(c for c in unicodedata.normalize('NFD',q.lower().replace('đ','d')) if not unicodedata.combining(c))
+    # Only a fully parsed conjunction/disjunction of labelled numeric comparisons.
+    if scope and not people:
+        m=re.search(r'\b(?:co|thoa|voi)\s+((?:gpa|cpa|drl|diem rl|diem ren luyen|no tc|no tin chi|tin chi no|tin chi tich luy|tc tich luy)\s.*)$',raw)
+        if m and has(n,r'bao nhieu|liet ke|loc|nhung ai|em nao|sinh vien nao|danh sach'):
+            tail=m[1].strip().rstrip('?.! ').strip()
+            parts=re.split(r'\s+(va|hoac)\s+',tail)
+            if len(parts)>1 or re.search(r'[<>=]',tail):
+                cond=[];joins=parts[1::2]
+                pat=r'('+ '|'.join(sorted(FILTER_FIELDS,key=len,reverse=True))+r')\s*(<=|>=|<|>|=|duoi|tren|it nhat|khong qua|tu|bang|cao hon|thap hon)\s*(\d+(?:[.,]\d+)?)'
+                for p in parts[::2]:
+                    x=re.fullmatch(pat,p.strip())
+                    if not x:return reject('Dạ cô, em cần từng điều kiện gồm tên chỉ số, phép so sánh và ngưỡng rõ ràng; chưa thể lọc chính xác yêu cầu này.')
+                    k=FILTER_FIELDS[x[1]];v=float(x[3].replace(',','.'));maximum=4 if k in ('gpa_semester','cpa') else 100 if k=='drl' else 400
+                    if not 0<=v<=maximum:return reject('Dạ cô, ngưỡng chỉ số nằm ngoài phạm vi hợp lệ.')
+                    cond.append((k,x[2],v))
+                if len(set(joins))>1:return reject('Dạ cô, cô xác định nhóm điều kiện VÀ hoặc HOẶC trước để tránh hiểu sai.')
+                if any(field(s,k) is None for s in rows for k,_,_ in cond):return reject('Dạ cô, một số hồ sơ thiếu chỉ số cần lọc; chưa thể xác nhận đầy đủ danh sách.')
+                match=[s for s in rows if (any if joins and joins[0]=='hoac' else all)(FILTER_OPS[op](field(s,k),v) for k,op,v in cond)]
+                ks=list(dict.fromkeys(k for k,_,_ in cond));a=f'Dạ cô, có **{len(match)} sinh viên** thỏa điều kiện trên {len(rows)} hồ sơ.'
+                if not has(n,r'chi dem|chi so luong|khong can ten|khong liet ke'):
+                    a+='\n\n'+ ('\n'.join('- '+identity(s)+': '+'; '.join(LABEL[k]+': '+fmt(field(s,k)) for k in ks) for s in match) or 'Không có hồ sơ phù hợp.')
+                if any(k in ('gpa_semester','cpa') for k in ks):a+='\n\n'+gpa_note()
+                return result(a,'table_filter',tools=('class_roster','table_filter'))
+    if not has(n,ANALYSIS_WORDS):return None
+    if not (has(n,TABLE_SCOPE) or has(n,r'tinh hinh hoc tap|ket qua hoc tap|bang diem|ho so|tinh hinh lop')):return None
+    if has(n,r'bao cao gui|cong khai|gui cho|gui email|du bao|du doan|tuong lai|nguyen nhan|tai sao|vi sao'):return None
+    group=people or rows
+    a=f'Dạ cô, phân tích từ **{len(group)} sinh viên** trong hồ sơ đang lưu:'
+    if people:
+        a+='\n\n'+'\n'.join('- '+identity(s)+': '+'; '.join(LABEL[k]+': '+fmt(field(s,k)) for k in LABEL)+f'; {sum(g.get("dat") is False for g in s.get("bang_diem") or [])} lượt không đạt.' for s in group)
+    else:
+        for k in LABEL:
+            vals=[field(s,k) for s in group if field(s,k) is not None]
+            if vals:a+=f'\n- {LABEL[k]}: trung bình {fmt(round(statistics.mean(vals),2))}; thấp nhất {fmt(min(vals))}; cao nhất {fmt(max(vals))}; {len(vals)}/{len(group)} hồ sơ.'
+        a+=f'\n- Tổng số bản ghi điểm: {sum(len(s.get("bang_diem") or []) for s in group)}; lượt không đạt: {sum(g.get("dat") is False for s in group for g in s.get("bang_diem") or [])}.'
+    for k,label in [('warning_risk','nguy cơ cảnh báo học vụ'),('scholarship_priority','ưu tiên xét KKHT'),('overload_eligible','xem xét học vượt')]:
+        a+=f'\n- {sum((s.get("assessment") or {}).get(k) is True for s in group)} sinh viên thuộc nhóm {label}.'
+    a+='\n\n'+gpa_note()+' Các tín hiệu sàng lọc không phải quyết định chính thức; cần đối chiếu quy chế đúng kỳ trước khi kết luận.'
+    return result(a,'table_analysis',people,tools=('class_roster','table_statistics'))
+
 def route(q,prior,explicit,roster,root=None,news_loader=None):
     """Result tuple only for positive roster scope. Caller retains RED/forced gates."""
     n=norm(q); prior=prior or {}; rows=roster.get('students') or []
@@ -73,7 +129,7 @@ def route(q,prior,explicit,roster,root=None,news_loader=None):
     if prior and prior.get('kind') not in ('class_roster_scope',):
         if prior.get('kind') not in ('public_year','public_study_scope','public_fee','public_fee_pending','policy_clause','public_credit_clarification','public_study_memory'):return None
         # Only an explicit switch from a public topic may start a class lookup.
-        if not (has(n,CLASS) or explicit or re.search(r'(?<!\d)\d{8}(?!\d)',q) or any(norm(name(st)) and has(n,re.escape(norm(name(st)))) for st in rows if isinstance(st,dict))):return None
+        if not (has(n,CLASS) or has(n,TABLE_SCOPE) or explicit or re.search(r'(?<!\d)\d{8}(?!\d)',q) or any(norm(name(st)) and has(n,re.escape(norm(name(st)))) for st in rows if isinstance(st,dict))):return None
         prior={}
     if not isinstance(rows,list) or not rows:return None
     rows=[s for s in rows if isinstance(s,dict) and sid(s)]
@@ -82,14 +138,14 @@ def route(q,prior,explicit,roster,root=None,news_loader=None):
     # A generic public policy question is not a roster request.
     if has(n,r'tuyen sinh|diem chuan|hoc phi|chuan dau ra|chuong trinh dao tao|quy che|quy dinh|dieu kien chung') and not has(n,r'canh bao|hoc bong|hoc vuot'):return None
     byid={sid(s):s for s in rows}; cls=roster.get('class_short') or roster.get('class_id') or 'lớp đang quản lý'
-    scope=has(n,CLASS) or has(n,re.escape(norm(cls))) or bool(roster.get('class_id') and has(n,re.escape(norm(roster['class_id']))))
+    scope=has(n,CLASS) or has(n,TABLE_SCOPE) or has(n,re.escape(norm(cls))) or bool(roster.get('class_id') and has(n,re.escape(norm(roster['class_id']))))
     old=prior if prior.get('kind')=='class_roster_scope' else {}; sig=signature(roster)
     old_ok=bool(old and old.get('scope')==sig)
     fields=metrics(n); key=metric(n); cat=category(n); courses=get_course(n,roster)
     raw_ids=re.findall(r'(?<!\d)\d{8}(?!\d)',q); ids=list(dict.fromkeys(raw_ids))
     named=[s for s in rows if norm(name(s)) and has(n,re.escape(norm(name(s))))]
     # Names are read from the roster; avoid partial/substring guesses and public course words.
-    fact=bool(key or cat or courses or has(n,r'ho so|bang diem|diem|mon no|mon truot|mon rot|mon chua dat|mon da qua|mon da dat|hoc phan|thong tin|tinh hinh|hoc tap|sinh vien|la ai|ten|con thieu|si so|bao nhieu em|bao nhieu sinh vien|danh sach|so sanh'))
+    fact=bool(key or cat or courses or has(n,TABLE_SCOPE) or has(n,r'ho so|bang diem|diem|mon no|mon truot|mon rot|mon chua dat|mon da qua|mon da dat|hoc phan|thong tin|tinh hinh|hoc tap|sinh vien|la ai|ten|con thieu|si so|bao nhieu em|bao nhieu sinh vien|danh sach|so sanh'))
     bare_named=bool(named and any(n in (norm(name(s)), 'em '+norm(name(s)), 'ban '+norm(name(s))) for s in named))
     ids=list(dict.fromkeys(ids+[sid(s) for s in named if fact or bare_named]))
     if explicit and not ids and (key or cat or courses or has(n,r'ho so|bang diem|mon no|mon truot|diem tung mon')):ids=[str(explicit)]
@@ -118,13 +174,15 @@ def route(q,prior,explicit,roster,root=None,news_loader=None):
     if old and follow and not selected and not scope and not old_ok:return reject('Dạ cô, hồ sơ lớp đã thay đổi. Cô xác định lại sinh viên hoặc nhóm cần tra cứu giúp em.')
     if explicit and ids and str(explicit) not in ids:return reject('Dạ cô, sinh viên đang chọn và sinh viên được hỏi không khớp. Cô xác nhận lại đối tượng nhé.')
     if ids and any(x not in byid for x in ids):return reject('Dạ cô, em không tìm thấy mã sinh viên được hỏi trong lớp '+str(cls)+'. Cô kiểm tra lại mã nhé.')
-    if selected and not (key or cat or courses or bare_named or has(n,r'ho so|bang diem|mon no|mon truot|mon rot|mon chua dat|mon khong dat|mon da qua|mon da dat|diem tung mon|diem cac mon|ket qua tung mon|lich su hoc|con thieu|con bao nhieu tin chi|con may tin chi|thong tin|la ai|so sanh') or re.fullmatch(r'\d{8}',n)):return None
+    if selected and not (key or cat or courses or bare_named or has(n,r'ho so|bang diem|mon no|mon truot|mon rot|mon chua dat|mon khong dat|mon da qua|mon da dat|diem tung mon|diem cac mon|ket qua tung mon|lich su hoc|con thieu|con bao nhieu tin chi|con may tin chi|thong tin|la ai|so sanh') or (has(n,ANALYSIS_WORDS) and has(n,r'tinh hinh hoc tap|ket qua hoc tap')) or re.fullmatch(r'\d{8}',n)):return None
     if selected and len(ids)>2:return None  # bulk/complex request remains in existing safety routes
     people=[byid[x] for x in ids]
     if not people and follow and old_ok and old.get('mssv') in byid and not scope and not has(n,r'em nao|sinh vien nao|nhung ai|ca lop|toan lop'):people=[byid[old['mssv']]]
     if has(n,REF) and not people and not scope:return reject('Dạ cô, cô đang nhắc đến sinh viên nào? Cho em tên hoặc MSSV nhé.')
     if not people and not scope and not follow and not (has(n,PERSON) and (cat or key)):return None
     hk=semester(q); current=str(roster.get('current_hoc_ky') or '')
+    extra=table_analysis(q,n,scope,people,rows,roster,hk,current,cat,courses,result,reject)
+    if extra is not None:return extra
     if not cat and not key and follow and old_ok and old.get('topic') in ('warning','scholarship','overload') and has(n,r'tai sao|vi sao|ly do|chi tiet|tiep theo|liet ke|nhung ai|em nao|bao nhieu'):cat=old['topic']
     # News: read cache only, avoid external generation and do not assume eligibility/deadlines.
     if not people and (has(n,r'tin tuc|thong bao moi|moi nhat|vua cao|tin moi|trang chu uet') or (follow and old_ok and old.get('topic')=='news' and cat=='scholarship')):
@@ -267,7 +325,7 @@ def route(q,prior,explicit,roster,root=None,news_loader=None):
         else:a+=f'trung bình {fmt(round(statistics.mean(values),2))}, thấp nhất {fmt(min(values))}, cao nhất {fmt(max(values))}.'
         if key in ('gpa_semester','cpa'):a+='\n\n'+gpa_note()
         return result(a,'class_metric')
-    if has(n,r'si so|bao nhieu sinh vien|bao nhieu em|tong so sinh vien|danh sach sinh vien|danh sach lop|lop co bao nhieu|tong quan|tinh hinh lop|thong ke lop|ho so lop'):
+    if has(n,r'si so|bao nhieu sinh vien|bao nhieu em|tong so sinh vien|danh sach sinh vien|danh sach lop|bang sinh vien|bang du lieu sinh vien|bang ho so sinh vien|lop co bao nhieu|tong quan|tinh hinh lop|thong ke lop|ho so lop'):
         a=f'Dạ cô, lớp {cls} có **{len(rows)} sinh viên**. Kỳ hồ sơ: {roster.get("semester") or current or "chưa rõ"}.'
         if has(n,r'danh sach'):a+='\n\n'+'\n'.join('- '+identity(s) for s in rows)
         else:a+='\n\n'+ '; '.join(f'{sum((s.get("assessment") or {}).get(k) is True for s in rows)} {label}' for k,label in [('warning_risk','nguy cơ cảnh báo'),('scholarship_priority','ưu tiên xét KKHT'),('overload_eligible','xem xét học vượt')])+'.'

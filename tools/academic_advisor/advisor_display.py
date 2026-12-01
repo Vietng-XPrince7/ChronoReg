@@ -39,6 +39,8 @@ def present(result):
     # Never modify quotations/source evidence objects. Restrict replacements to generated
     # paragraph/heading boundaries or precisely known boilerplate suffixes.
     for old,new in REPLACE.items():
+        if not new and any(w in old for w in ('chưa xác nhận','Cần xác nhận','Cần đối chiếu','không phải','không xác nhận','không trích','Đối chiếu QĐ','chưa phải','Không suy diễn')):
+            continue  # preserve applicability and uncertainty in user-visible text
         old=old.removeprefix('Dạ cô, ')
         if old.startswith(' ') or old.startswith(' (') or old.startswith('Gợi ý'):
             a=a.replace(old,new)

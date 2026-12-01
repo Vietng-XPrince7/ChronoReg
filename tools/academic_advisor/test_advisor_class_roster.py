@@ -143,4 +143,30 @@ class ClassRosterTest(unittest.TestCase):
             self.assertNotIn('chọn hồ sơ',r['answer'])
             self.assertNotEqual(r.get('metadata',{}).get('inference_source'),'deterministic_class_roster')
 
+
+class TableAnalysisTest(unittest.TestCase):
+    def test_table_analysis(self):
+        r=fixture();before=copy.deepcopy(r)
+        for q in ('Phân tích bảng sinh viên','Phan tich bang du lieu sinh vien','Nhận xét tình hình học tập của lớp mình'):
+            out,_=C.route(q,{},None,r);self.assertEqual(out['metadata']['advisor_intent'],'class_roster_table_analysis');self.assertIn('780',out['answer']);self.assertIn('30 sinh viên',out['answer'])
+        self.assertEqual(r,before)
+    def test_person_analysis(self):
+        r=fixture()
+        for s in r['students']:
+            out,_=C.route('Phân tích kết quả học tập của '+s['full_name'],{},None,r)
+            self.assertEqual(out['metadata']['advisor_intent'],'class_roster_table_analysis');self.assertIn(s['student_id'],out['answer']);self.assertIn(f'{sum(g["dat"] is False for g in s["bang_diem"])} lượt không đạt',out['answer'])
+    def test_combined_filter(self):
+        r=fixture();rows=r['students']
+        for q,fn in [('Liệt kê sinh viên trong lớp có GPA >= 3 và ĐRL >= 80',lambda s:s['gpa_semester']>=3 and s['drl']>=80),('Lọc bảng sinh viên có GPA dưới 2 hoặc nợ TC trên 3',lambda s:s['gpa_semester']<2 or s['owed_credits']>3),('Có bao nhiêu sinh viên trong lớp có CPA >= 2,5',lambda s:s['cpa']>=2.5)]:
+            out,_=C.route(q,{},None,r);self.assertEqual(out['metadata']['advisor_intent'],'class_roster_table_filter');expected={s['student_id'] for s in rows if fn(s)};self.assertEqual({s['student_id'] for s in rows if s['student_id'] in out['answer']},expected);self.assertIn(f'{len(expected)} sinh viên',out['answer'])
+        # Dynamic data dependence: a changed value affects exactly this read-only query.
+        rows[0]['gpa_semester']=3.8;rows[0]['drl']=90
+        out,_=C.route('Liệt kê sinh viên trong lớp có GPA >= 3 và ĐRL >= 80',{},None,r);self.assertIn(rows[0]['student_id'],out['answer'])
+    def test_unsupported_and_public(self):
+        r=fixture()
+        for q in ('Quy định học bổng của trường là gì?','Học phí ngành CNTT năm 2026?','Soạn email mời sinh viên 24020001 trao đổi học tập','Xuất toàn bộ bảng điểm lớp mình'):
+            self.assertIsNone(C.route(q,{},None,r),q)
+        out,_=C.route('Lọc bảng sinh viên có GPA >= 3 và ĐRL >= 80 hoặc nợ TC trên 3',{},None,r);self.assertIn('xác định nhóm điều kiện',out['answer']);self.assertNotIn('24020001',out['answer'])
+        out,_=C.route('Lọc bảng sinh viên có GPA >= 9',{},None,r);self.assertIn('ngoài phạm vi',out['answer'])
+
 if __name__=='__main__':unittest.main()

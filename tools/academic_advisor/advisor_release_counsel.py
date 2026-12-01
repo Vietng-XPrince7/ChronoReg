@@ -90,10 +90,14 @@ def graduation_rank(root,q):
     n=re.sub(r'\b(?:suat sac|xuat xac)\b','xuat sac',n)
     degree=re.search(r'\b(?:tot nghiep|bang tot nghiep|bang dai hoc|ra truong|bang (?:loai )?(?:xuat sac|gioi|kha|trung binh))\b',n)
     rank=re.search(r'\b(?:xuat sac|gioi|kha|trung binh|xep (?:hang|loai)|hang|loai bang|phan loai)\b',n)
-    if not degree or not rank:return None
+    # A pair of explicit classification labels can ask for the difference in
+    # degree ranks without repeating 'tốt nghiệp'. State the interpretation.
+    implied=bool(not degree and re.search(r'\bloai (?:xuat sac|gioi|kha|trung binh)\b',n) and len(set(re.findall(r'\b(?:xuat sac|gioi|kha|trung binh)\b',n)))>=2 and not re.search(r'\b(?:hoc bong|kkht|hoc luc|ren luyen|gpa hoc ky)\b',n))
+    if (not degree and not implied) or not rank:return None
     if re.search(r'\b(?:chuan bi|luu y|ra soat|kiem tra|ke hoach)\b',n) and sum(bool(re.search(p,n)) for p in (r'\btin chi\b',r'\b(?:ngoai ngu|tieng anh)\b',r'\b(?:hoc phan|mon)(?: con)? no\b',r'\b(?:xep loai|hang|loai bang)\b'))>=2:return None
     if not safe_public(re.sub(r'\b(?:cpa|gpa)\b','diem',n)+' tot nghiep'):return None
-    if re.search(r'\b(?:hoc bong|kkht|hoc phi|tuyen sinh|thac si|tien si|so sanh|so voi|quy che cu|quy che moi|thong tu|nghi dinh|5115|3079|ngoai le|dac cach|neu|gia su|hoc lai|thi lai|truot|rot|ky luat|ha (?:hang|bang|loai)|giam (?:hang|loai)|bao nhieu tin chi|con lai|hien tai|cua toi|cua em|cua minh|cua co|cua ban|duoc khong|co the khong)\b',n):return None
+    if re.search(r'\b(?:hoc bong|kkht|hoc phi|tuyen sinh|thac si|tien si|quy che cu|quy che moi|thong tu|nghi dinh|5115|3079|ngoai le|dac cach|neu|gia su|hoc lai|thi lai|truot|rot|ky luat|ha (?:hang|bang|loai)|giam (?:hang|loai)|bao nhieu tin chi|con lai|hien tai|cua toi|cua em|cua minh|cua co|cua ban|duoc khong|co the khong)\b',n):return None
+    if re.search(r'\b(?:so sanh|so voi)\b',n) and len(set(re.findall(r'\b(?:xuat sac|gioi|kha|trung binh)\b',n)))<2:return None
     # Do not decide personal eligibility, infer a cohort or confuse calendar year with cohort.
     if re.search(r'\b\d+(?: \d+)?\s*(?:tin chi|tc|diem|cpa|gpa)\b|\b(?:cpa|gpa|diem)\s*\d',n):return None
     years={1955+int(x) for x in re.findall(r'\bk(\d{2})\b',n)}|{int(x) for x in re.findall(r'\b(?:qh|khoa(?: tuyen sinh)?) (20\d{2})\b',n)}
@@ -113,7 +117,7 @@ def graduation_rank(root,q):
     rank_words=re.sub(r'\bdiem trung binh(?: chung)?(?: tich luy)?\b','diem',n)
     selected=[k for k in ('xuat sac','gioi','kha','trung binh') if re.search(r'\b'+k+r'\b',rank_words)]
     scope=('Với khóa QH-'+str(next(iter(years))) if years else 'Nếu thuộc khóa tuyển sinh 2022–2025')
-    text='Dạ cô, '+scope+' và áp dụng QĐ 3626, '
+    text='Dạ cô, '+('Nếu bạn đang hỏi xếp hạng bằng tốt nghiệp: ' if implied else '')+scope+' và áp dụng QĐ 3626, '
     if len(selected)==1:
         key=selected[0];label,low,high=ranges[key]
         text+='mức CPA toàn khóa tương ứng với hạng tốt nghiệp **'+label+'** (trước khi xét hạ hạng) là **'+low+'–'+high+'/4,00** (khoản 5 Điều 47).'

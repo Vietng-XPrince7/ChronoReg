@@ -225,7 +225,10 @@ def add_conversation(s, dispatch, request_type, root=None):
                         r['context_token']=issue_context(data,r)
                         return r
             from advisor_grounded_answer import route as synthesis_route
-            found=synthesis_route(reference_library,raw,synthesis_prior,diagnostics=synthesis_diagnostics)
+            from advisor_query_language import public_variant
+            variant=public_variant(raw,synthesis_prior)
+            found=synthesis_route(reference_library,variant,synthesis_prior,diagnostics=synthesis_diagnostics)
+            if variant!=raw:synthesis_diagnostics['normalized_public_query']=variant
             if synthesis_diagnostics.get('outcome') not in (None,'not_public_scope'):
                 from advisor_interactive_budget import finish_public_synthesis
                 finish_public_synthesis()
@@ -319,11 +322,11 @@ def add_conversation(s, dispatch, request_type, root=None):
             r=response('Dạ cô, phiên này chưa có nhiệm vụ tư vấn còn hiệu lực để quay lại. Cô chọn hồ sơ hoặc nêu lại yêu cầu nhé.','advisor_clarification')
             r['question']=raw;r['routing']['risk_tier']=risk.risk_tier;r['context_token']=None
             return JSONResponse(content=r)
-        if auto and product and root is not None and not req.mssv:
+        if auto and product and root is not None:
             from advisor_public_guard import boundary
             from advisor_document_overview import named_archive
             early=boundary(raw,prior)
-            if early is None:
+            if early is None and not req.mssv:
                 early=named_archive(reference_library,raw,prior,metadata_only=risk.risk_tier=='RED')
             if early is not None:
                 r,data=early;r['question']=raw;r['routing']['risk_tier']=risk.risk_tier
@@ -334,8 +337,26 @@ def add_conversation(s, dispatch, request_type, root=None):
         if auto and product and root is not None and risk.risk_tier!='RED' and callable(getattr(s,'_get_active_roster',None)):
             from advisor_class_roster import route as class_roster_route, signature as class_signature, has as class_has, REF as class_ref
             class_roster=s._get_active_roster()
-            class_result=class_roster_route(raw,prior,req.mssv,class_roster,root,
-                news_loader=getattr(getattr(s,'_news_scraper',None),'load_cache',None))
+            from advisor_analysis_tool import write_request
+            if write_request(raw,req.mssv,class_roster,prior):
+                from quality_routes import response
+                r=response('Advisor chỉ có quyền đọc và phân tích hồ sơ. Mình không thể thay đổi điểm, tín chỉ hoặc trạng thái học vụ trong hồ sơ. Nếu dữ liệu sai, cần xác minh với đơn vị quản lý học vụ.','read_only_record_boundary')
+                r.update(question=raw,context_token=None);r['routing']['risk_tier']=risk.risk_tier
+                r['metadata']['advisor_experience']=True
+                return JSONResponse(content=r)
+            from advisor_roster_semantic import route as semantic_roster, local_plan as roster_plan, fallback_clarification as roster_clarify
+            class_result=None
+            if getattr(s,'_semantic_pilot',False):
+                from advisor_analysis_tool import route as typed_analysis
+                class_result=typed_analysis(raw,prior,req.mssv,class_roster)
+            if class_result is None:
+                class_result=semantic_roster(raw,prior,req.mssv,class_roster,root,early=True)
+            if class_result is None:
+                class_result=class_roster_route(raw,prior,req.mssv,class_roster,root,
+                    news_loader=getattr(getattr(s,'_news_scraper',None),'load_cache',None))
+            if class_result is None and getattr(s,'_semantic_pilot',False):
+                class_result=semantic_roster(raw,prior,req.mssv,class_roster,root,planner=roster_plan)
+                if class_result is None:class_result=roster_clarify(raw,prior,req.mssv,class_roster)
             if class_result is not None:
                 r,data=class_result
                 r['question']=raw;r['routing']['risk_tier']=risk.risk_tier
@@ -407,6 +428,21 @@ def add_conversation(s, dispatch, request_type, root=None):
                 fee_compare=not prior and len(fee_year_pair.findall(raw))==2 and re.search(r'\b(?:so sanh|chenh bao nhieu|chenh lech)\b',norm(raw)) and re.search(r'\bhoc lai\b',norm(raw))
                 found=typed_pending(root,raw,prior) if prior.get('kind') in ('public_fee_pending','public_fee') or fee_compare else None
                 if found is None:found=route_public(root,raw,prior)
+                if found is None:
+                    from advisor_query_language import public_variant
+                    variant=public_variant(raw,prior)
+                    if variant!=raw:
+                        try:
+                            found=route_public(root,variant,prior)
+                            if found is None:
+                                from advisor_public_acceptance import route as normalized_scope
+                                found=normalized_scope(root,variant,prior)
+                            if found is None:
+                                from advisor_quality_gate import public_policy,aliases
+                                found=public_policy(root,variant,prior) or aliases(root,variant,prior)
+                        except (OSError,ValueError,KeyError,TypeError,AttributeError,IndexError):found=None
+                        if found is not None:
+                            found[0].setdefault('metadata',{})['normalized_public_query']=variant
                 if found is None and not prior and not saved_academic:
                     try:found=final_public_shorthand(root,raw,prior)
                     except (OSError,ValueError,KeyError,TypeError,AttributeError,IndexError):found=None
@@ -414,6 +450,17 @@ def add_conversation(s, dispatch, request_type, root=None):
                     r,data=found;r['question']=raw;r['routing']['risk_tier']=risk.risk_tier
                     r['metadata']['advisor_experience']=True
                     r['context_resolution']={'kind':'uet_data_first','original_question':raw,'effective_question':raw}
+                    r['context_token']=issue_context(data,r)
+                    return JSONResponse(content=r)
+            if not req.mssv and not classified_id:
+                from advisor_policy_conditions import route as necessary_conditions
+                from advisor_query_language import public_variant
+                variant=public_variant(raw,prior)
+                found=necessary_conditions(root,variant,prior)
+                if found is not None:
+                    r,data=found;r['question']=raw;r['routing']['risk_tier']=risk.risk_tier
+                    r['metadata']['advisor_experience']=True
+                    r['context_resolution']={'kind':'typed_policy_conditions','original_question':raw,'effective_question':variant}
                     r['context_token']=issue_context(data,r)
                     return JSONResponse(content=r)
             # Complete, explicit hypothetical arithmetic must not consume the
@@ -481,7 +528,10 @@ def add_conversation(s, dispatch, request_type, root=None):
                 from advisor_fact_application import route as fact_application
                 try:
                     from advisor_interactive_scenarios import route as scenarios
+                    from advisor_query_language import public_variant
+                    variant=public_variant(raw,prior)
                     continued=scenarios(root,raw,prior)
+                    if continued is None and variant!=raw:continued=scenarios(root,variant,prior)
                     if continued is None:
                         if prior.get('kind')=='advisor_graduation_scenario':prior={}
                         continued=fact_application(root,raw,prior)
@@ -498,6 +548,10 @@ def add_conversation(s, dispatch, request_type, root=None):
             if continued is None and not req.mssv and not classified_id and auto and risk.risk_tier!='RED':
                 from advisor_release_counsel import route as release_counsel_route
                 continued=release_counsel_route(root,raw,prior)
+                if continued is None:
+                    from advisor_query_language import public_variant
+                    variant=public_variant(raw,prior)
+                    if variant!=raw:continued=release_counsel_route(root,variant,prior)
             if continued is None:
                 continued=pdf_reference_route(root,raw,prior) if not req.mssv and not classified_id and auto and risk.risk_tier!='RED' else None
             if continued is None:
