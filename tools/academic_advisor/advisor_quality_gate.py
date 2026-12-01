@@ -53,11 +53,12 @@ def contains(n,p):return bool(re.search(r'\b(?:'+p+r')\b',n))
 def policy_topics(q):
     n=norm(q); topics=set()
     if contains(n,'tot nghiep|ra truong|(?:xet |cong nhan )?cap bang dai hoc|ha bang|ha hang|giam hang bang|giam hang|bang (?:loai )?(?:gioi|xuat sac|kha|trung binh)'):topics.add('graduation')
+    if contains(n,'xet bang') and contains(n,'cpa|diem trung binh tich luy|he 4|he 10|xep hang'):topics.add('graduation')
     if contains(n,'rut (?:bot )?(?:mon|hoc phan)|bo (?:bot )?(?:mot |1 )?(?:mon|hoc phan)|huy (?:mon|hoc phan)'):topics.add('withdrawal')
     if contains(n,'bao luu ket qua|xin bao luu|nghi hoc tam thoi|tam dung (?:viec )?hoc|tam nghi hoc|nghi hoc (?:mot|1|hai|2) hoc ky'):topics.add('leave')
     if contains(n,'canh bao hoc vu|canh bao hoc tap|canh bao ket qua hoc tap|canh bao.*nhac nho|nhac nho.*canh bao|buoc thoi hoc'):topics.add('warning')
     if contains(n,'hoc lai|hoc cai thien|cai thien diem|thi lai|(?:mon|hoc phan).*?(?:nhan|diem|bi) f'):topics.add('retake')
-    if contains(n,'hoc vuot|gioi han tin chi|khoi luong (?:hoc (?:duoc )?)?dang ky|dang ky(?: hoc)? (?:toi da|toi thieu)|dang ky bao nhieu (?:tc|tin chi)'):topics.add('load')
+    if contains(n,'hoc vuot|gioi han tin chi|khoi luong (?:hoc (?:duoc )?)?dang ky|dang ky(?: hoc)? (?:toi da|toi thieu)|dang ky bao nhieu (?:tc|tin chi)|so (?:tin chi|tc) (?:duoc phep |duoc )?dang ky|(?:tin chi|tc) dang ky'):topics.add('load')
     if contains(n,'hoc bong|kkht'):topics.add('scholarship')
     if contains(n,'hoc phi|dinh muc thu|(?:nop|dong|mat|hoan|tra lai|tra) (?:tien|phi)(?: hoc lai| da dong)?'):topics.add('tuition')
     if contains(n,'tuyen sinh|diem chuan|diem trung tuyen|nhap hoc'):topics.add('admissions')
@@ -130,8 +131,10 @@ def public_policy(root,q,prior):
         c=get(root,36,3)
         if c and all(x in norm(c['answer']) for x in ('ly do ca nhan','toi thieu 01 hoc ky','tich luy','2 tuan','hoc tiep')):
             t='Xin nghỉ học tạm thời vì lý do cá nhân: cần đã học ít nhất một học kỳ, không thuộc diện xem xét buộc thôi học hoặc kỷ luật, và CPA tối thiểu 2,0. Thời gian nghỉ vì lý do cá nhân tính vào thời gian đào tạo tối đa. Khi muốn học tiếp, gửi đơn đề nghị thủ trưởng đơn vị đào tạo chậm nhất 2 tuần trước khi hết hạn nghỉ. Các trường hợp được điều động, ốm đau, thai sản hoặc tai nạn có điều kiện riêng; cần đối chiếu khoản 3 Điều 36.'
+            if 'bao luu ket qua da hoc' in norm(c['answer']):
+                t='Sinh viên được xin nghỉ học tạm thời và bảo lưu kết quả đã học trong các trường hợp tại khoản 3 Điều 36; không mặc nhiên mất toàn bộ kết quả đã học. '+t
             return out(t,c,'leave_general')
-    if 'graduation' in topics and topics <= {'graduation','retake','tuition'} and contains(n,'ha bang|ha hang|giam hang|giam loai|ky luat canh cao') and ('tuition' not in topics or contains(n,'tranh|mien ha|giup|khong bi ha') and not contains(n,'bao nhieu|don gia|so sanh|tinh tien')):
+    if 'graduation' in topics and topics <= {'graduation','retake','tuition'} and contains(n,'ha bang|ha hang|giam hang|giam loai|ky luat canh cao|canh cao ky luat') and ('tuition' not in topics or contains(n,'tranh|mien ha|giup|khong bi ha') and not contains(n,'bao nhieu|don gia|so sanh|tinh tien')):
         from presentation import graduation_summary
         c=get(root,47,7)
         if c:
@@ -144,6 +147,10 @@ def public_policy(root,q,prior):
                 if 'tuition' in topics:t='Không. Việc nộp học phí học lại không phải tiêu chí để tránh hạ hạng trong khoản 7 Điều 47; điều khoản xét số tín chỉ phải học lại và kỷ luật. '+t
                 if contains(n,'thi lai') and contains(n,'hoc lai'):t='Điều khoản tính khối lượng học phần phải học lại, không quy định mọi lần thi lại đều là học lại. Cần đối chiếu cách ghi nhận từng học phần. '+t
                 return out(t,c,'graduation_penalty_general')
+    if topics=={'graduation'} and contains(n,'quy doi|he 4|he 10') and contains(n,'xet bang|xep hang|xep loai|hang tot nghiep') and not contains(n,'tai nang|chat luong cao|chuyen doi tin chi|chuong trinh khac|du dieu kien'):
+        c=get(root,47,5)
+        if c and all(x in norm(c['answer']) for x in ('diem trung binh chung tich luy','toan khoa hoc','3 60','4 00','2 00')):
+            return out('Hạng tốt nghiệp được xác định theo điểm trung bình chung tích lũy toàn khóa trên thang 4 theo khoản 5 Điều 47, không phải lấy điểm quy đổi thang 10 để thay thế các ngưỡng đó. Các ngưỡng ghi trong điều khoản:\n\n'+c['answer'],c,'graduation_scale_reference')
     if topics=={'graduation'} and contains(n,'can|dieu kien|tieu chi|yeu cau|dap ung') and not contains(n,'xuat sac|gioi|kha|xep loai|hang|ha bang|bao nhieu tin chi|bao nhieu diem|duoc khong|khong du tin chi'):
         from advisor_release_counsel import graduation_conditions
         canonical='Điều kiện tốt nghiệp '+('K'+str(int(re.search(r'QH-(\d+)',scope)[1])-1955) if 'QH-' in scope else '')
@@ -178,11 +185,11 @@ def public_policy(root,q,prior):
         if all(cs):
             c=dict(cs[0]);c['articles']=[a for s in cs for a in s['articles']];c['answer']='\n\n'.join(s['answer'] for s in cs)
             return out('Cảnh báo học vụ không đồng nghĩa với buộc thôi học. Cảnh báo là xử lý kết quả học tập theo kỳ; việc buộc thôi học có điều kiện riêng, trong đó có vượt giới hạn số lần cảnh báo. Không tự kết luận một sinh viên phải thôi học chỉ vì có một cảnh báo.\n\n'+cs[0]['answer']+'\n\n'+cs[1]['answer'],c,'warning_comparison')
-    if topics=={'load'} and not re.search(r'\b(?:gpa|cpa|diem trung binh)\b',n):
+    if topics=={'load'} and not contains(n,'tinh cpa|tinh gpa|gia su|mo phong|cua em|cua toi|cua minh|em ay|ban ay|sinh vien nay'):
         c=get(root,21,1)
         if c and contains(n,'ky phu|ki phu|ky he|ki he') and not contains(n,'ky chinh|ki chinh|so sanh|phan biet'):
             return out('Đối với học kỳ phụ, khoản 1 Điều 21 giao thủ trưởng đơn vị đào tạo quy định khối lượng đăng ký. Chưa có thông báo UET của kỳ phụ cụ thể để xác nhận số tín chỉ tối đa; không áp dụng trần kỳ chính thay thế.',c,'credit_load_general')
-        if c:return out('Không thể xác nhận mức 24 tín chỉ chỉ từ GPA hoặc CPA. Khối lượng đăng ký phải đối chiếu tải chuẩn, loại học kỳ và tình trạng học vụ.\n\n'+c['answer'],c,'credit_load_general')
+        if c:return out('Khối lượng đăng ký phải đối chiếu tải chuẩn, loại học kỳ và tình trạng học vụ. Khoản 1 Điều 21 quy định như sau:\n\n'+c['answer'],c,'credit_load_general')
     return None
 
 

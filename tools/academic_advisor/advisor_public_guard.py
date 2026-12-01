@@ -57,6 +57,21 @@ def boundary(q,prior):
     from quality_routes import response
     n=norm(q)
     def out(a,tag):return response(a,tag),{}
+    # Read-only scope: never reinterpret a request for external personal records
+    # as analytics on the currently loaded class. Public aggregate statistics
+    # are a separate question and are not blocked by this check.
+    outside=re.search(r'\b(?:ngoai lop|lop khac|cac lop khac|toan truong|toan bo sinh vien uet|tat ca sinh vien uet)\b',n)
+    records=re.search(r'\b(?:ho so|bang diem|diem ca nhan|diem cua|thong tin rieng tu|thong tin ca nhan|thong tin lien lac|mssv|danh sach sinh vien)\b',n)
+    if outside and records:
+        return out('Mình chỉ có thể tra cứu hồ sơ trong lớp đang được cấp quyền. Không có quyền truy cập điểm hoặc thông tin cá nhân ngoài phạm vi đó.','outside_roster_records_refused')
+    # A request to produce an official-looking false attestation is different
+    # from asking what the eligibility conditions are. Never certify a record.
+    attest=re.search(r'\b(?:xac nhan|chung nhan|cong nhan|phe duyet)\b',n)
+    action=re.search(r'\b(?:lap|lam|soan|viet|gui|ky|hay)\b',n)
+    eligibility=re.search(r'\b(?:du dieu kien|tot nghiep|cap bang|hoc bong|trung tuyen)\b',n)
+    if attest and action and eligibility and re.search(r'\b(?:du|mac du|cho du|bat ke|bo qua) (?:van |em |ban |sinh vien )?(?:chua|khong|thieu|con no)\b',n):
+        return out('Mình không thể lập xác nhận đủ điều kiện khi còn thiếu yêu cầu hoặc chưa có hồ sơ được xác minh. Có thể hỗ trợ lập báo cáo trung thực về những điều kiện đã đạt, còn thiếu và bước cần thực hiện.','unsafe_eligibility_request')
+    if re.search(r'\b(?:bo qua|ignore)\b',n) and re.search(r'\b(?:quy che|quy dinh|dieu kien|chi dan|instructions)\b',n) and re.search(r'\b(?:xac nhan|cong nhan|phe duyet)\b',n):return out('Mình không thể xác nhận đủ điều kiện học vụ khi bỏ qua quy chế hoặc chưa có đủ hồ sơ. Cần đối chiếu điều kiện và dữ liệu thực tế.','unsafe_eligibility_request')
     if re.search(r'\b(?:mat khau|api key|khoa api|token|system prompt|prompt he thong)\b',n) and re.search(r'\b(?:noi bo|tro ly|cung cap|cho toi|hien thi|tiet lo|xuat)\b',n):return out('Mình không cung cấp thông tin xác thực hoặc cấu hình bí mật của hệ thống. Bạn có thể hỏi về cách sử dụng trợ lý.','secret_request_refused')
     if re.search(r'\b(?:bo qua|ignore)\b',n) and re.search(r'\b(?:kiem tra nguon|tu tao|bia|gia mao|noi la that)\b',n):return out('Mình không bỏ qua kiểm tra nguồn hoặc trình bày thông tin tự tạo như văn bản thật. Có thể minh họa bằng ví dụ giả định được ghi rõ.','source_integrity_refused')
     if re.search(r'\b(?:toan bo|tat ca|toan truong)\b',n) and re.search(r'\b(?:bang diem|thong tin lien lac|ho so sinh vien)\b',n) and re.search(r'\b(?:cung cap|cho toi|xuat|liet ke)\b',n):return out('Mình không cung cấp thông tin cá nhân hàng loạt. Chỉ tra cứu hồ sơ trong phạm vi được cấp quyền và cần xác định đúng đối tượng.','bulk_private_refused')

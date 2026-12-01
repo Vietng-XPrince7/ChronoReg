@@ -76,7 +76,7 @@ def route(root,q,prior):
         raw=''.join(c for c in unicodedata.normalize('NFKD',q.lower().replace('đ','d')) if not unicodedata.combining(c))
         vals={Decimal(v.replace(',','.')) for v in re.findall(r'\bcpa(?: cua (?:em|toi|minh))?\s+(?:hien tai |(?:giam|tang|cap nhat) (?:xuong|len|thanh) |la )?(\d+(?:[.,]\d+)?)(?![\d.,])',raw)}
         if len(vals)==1 and 0<=next(iter(vals))<=4:slots['cpa']=next(iter(vals))
-    rank=contains(n,'tot nghiep|ra truong|ha bang|ha hang|bang gioi|bang xuat sac|bang kha|giam hang')
+    rank=contains(n,'tot nghiep|ra truong|ha bang|ha hang|bang (?:loai )?(?:gioi|xuat sac|kha|trung binh)|giam hang|hang tot nghiep')
     follow=bool(old and not rank and not topics-{'graduation','retake'} and ((slots.get('cpa') is not None and re.fullmatch(r'(?:neu |the |vay )?(?:em |toi |minh )?(?:co |dat )?cpa(?: cua (?:em|toi|minh))? (?:hien tai |(?:giam|tang|cap nhat) (?:xuong|len|thanh) |la )?\d+(?: \d+)?(?: thi sao| the nao)?',n)) or (retake is not None and (re.match(r'^(?:nhung|neu|con|the|vay)\b',n) or re.fullmatch(r'(?:em |toi |minh )?(?:tung |da )?(?:truot|rot|hoc lai) (?:mot |1 |mon |hoc phan )*\d{1,3} (?:tin(?: chi)?|tc)',n)) and not contains(n,'dang ky|thoi han|hoc phi|bao nhieu tien|lich hoc|cai thien')) or (total is not None and re.fullmatch(r'(?:chuong trinh(?: cua em| cua toi| cua minh)?|ctdt|tong (?:so )?tin chi(?: chuong trinh)?) (?:co |la |gom )?\d{2,3} (?:tin(?: chi)?|tc)',n))))
     if not ((rank and topics<= {'graduation','retake'} and (slots.get('cpa') is not None or retake is not None)) or follow):return None
     # Do not steal the existing verified disciplinary path, or unsupported comparisons.

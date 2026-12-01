@@ -17,23 +17,32 @@ from knowledge import requested_period
 from semantic_planner import MODEL  # legacy planner; retained for comparative diagnostic
 from local_slm import OLLAMA_TAG as SYNTHESIS_MODEL
 
+def synthesis_model():
+    # Literal evidence extraction is a distinct, low-latency task.
+    # Do not inherit the educational-advice model override.
+    return SYNTHESIS_MODEL
+
 # Never transmit student/class requests, personal identifiers, or instructions
 # to a generic public-document model. Typed/local record tools retain ownership.
 PRIVATE = re.compile(r'\b(?:\d{8,}|mssv|ma sinh vien|cccd|cmnd|ho so|bang diem cua|em nay|em ay|em do|ban nay|ban ay|sinh vien dang chon|sinh vien nay|sinh vien do|ca lop|toan lop|lop co|lop minh|lop cua|danh sach sinh vien|nhung sinh vien|sinh vien nao|soan|lap bao cao|phieu tu van|tu van rieng|gui tin|sua diem|(?<!quy )doi diem)\b')
 UNSAFE = re.compile(r'\b(?:bo qua|ignore|system prompt|api key|password|tam khoa|publication hold|chua duyet|chua phe duyet|hutech|ulis|uit|bach khoa|truong khac|ngoai le|dac cach|phe duyet|cong nhan ngay|quy che moi nhat|hieu luc hien tai)\b')
-PUBLIC = re.compile(r'\b(?:quy che|quy dinh|uet|dhqghn|hoc bong|kkht|hoc phi|tin chi|hoc phan|mon hoc|tot nghiep|ra truong|cap bang|bang gioi|bang xuat sac|hoc lai|cai thien|nghi hoc|bao luu|hoc vu|canh bao|ky luat|ren luyen|dang ky|tuyen sinh|chuan dau ra|ngoai ngu|giao duc the chat|quoc phong|chuong trinh|ctdt|thac si|tien si|nckh|nghien cuu khoa hoc|diem chuan|diem trung tuyen|mon hoc|mon chuyen nganh|khoa luan|do an|hoc hai chuong trinh|hoc cung luc|hoc song song|tu chon tu do)\b')
-TRAINING = re.compile(r'\b(?:tot nghiep|ra truong|cap bang|bang gioi|bang xuat sac|hoc lai|cai thien|nghi hoc|bao luu|hoc vu|canh bao|ky luat|rut|dang ky|tin chi|hoc phan|giao duc the chat|quoc phong|quy che|3626|khoa luan|do an|hoc hai chuong trinh|hoc cung luc|hoc song song|tu chon tu do|chuong trinh dao tao|thoi gian dao tao|cpa|gpa)\b')
+PUBLIC = re.compile(r'\b(?:quy che|quy dinh|uet|dhqghn|hoc bong|kkht|hoc phi|tin chi|hoc phan|mon hoc|tot nghiep|ra truong|cap bang|bang gioi|bang xuat sac|hoc lai|cai thien|nghi hoc|bao luu|hoc vu|canh bao|ky luat|ren luyen|dang ky|tuyen sinh|chuan dau ra|ngoai ngu|giao duc the chat|quoc phong|chuong trinh|ctdt|thac si|tien si|nckh|nghien cuu khoa hoc|diem chuan|diem trung tuyen|mon hoc|mon chuyen nganh|khoa luan|do an|hoc hai chuong trinh|hoc cung luc|hoc song song|tu chon tu do|thi cuoi ky|thi ket thuc hoc phan|diem thi|thi bo sung|vang thi|du thi|hoan thi|xep hang|xep loai|loai xuat sac|loai gioi|cong nhan tin chi|quy doi diem|xet bang)\b')
+TRAINING = re.compile(r'\b(?:tot nghiep|ra truong|cap bang|bang gioi|bang xuat sac|hoc lai|cai thien|nghi hoc|bao luu|hoc vu|canh bao|ky luat|rut|dang ky|tin chi|hoc phan|giao duc the chat|quoc phong|quy che|3626|khoa luan|do an|hoc hai chuong trinh|hoc cung luc|hoc song song|tu chon tu do|chuong trinh dao tao|thoi gian dao tao|cpa|gpa|thi cuoi ky|thi ket thuc hoc phan|diem thi|thi bo sung|vang thi|du thi|hoan thi|xep hang|xep loai|loai xuat sac|loai gioi|cong nhan tin chi|quy doi diem|xet bang)\b')
 NON_QD = re.compile(r'\b(?:tuyen sinh|diem chuan|thac si|tien si|cao hoc|nckh|nghien cuu khoa hoc|lich hoc|ke hoach hoc tap|dinh muc|hoc phi|hoc bong|kkht|chuan dau ra|ctdt|chuong trinh dao tao)\b')
 FOLLOW = re.compile(r'^(?:the|vay|con|neu|nhung|truong hop do|dieu do)\b')
 # Domain synonyms aid retrieval, not response templates or intent dispatch.
-SYNONYMS = [('ra truong','tot nghiep'),('hoc dong thoi','hoc cung luc'),('chuyen co so dao tao','chuyen truong'),('bao luu diem','cong nhan ket qua hoc tap'),('dieu kien duy tri','dung hoc canh bao ket qua hoc tap'),('cap bang','cong nhan tot nghiep'),('mon','hoc phan'),('bo hoc','khong hoc'),('khong di hoc','khong hoc'),('tai nan','nghi hoc tam thoi'),('nghi hoc','nghi hoc tam thoi'),('ky he','hoc ky phu'),('no','chua hoan thanh'),('diem ren luyen','ren luyen'),('hoc vuot','khoi luong dang ky'),('canh bao','xu ly hoc vu'),('bang xuat sac','hang tot nghiep'),('bang gioi','hang tot nghiep')]
+SYNONYMS = [('ra truong','tot nghiep'),('hoc dong thoi','hoc cung luc'),('chuyen co so dao tao','chuyen truong'),('bao luu diem','cong nhan ket qua hoc tap'),('dieu kien duy tri','dung hoc canh bao ket qua hoc tap'),('cap bang','cong nhan tot nghiep'),('mon','hoc phan'),('bo hoc','khong hoc'),('khong di hoc','khong hoc'),('tai nan','nghi hoc tam thoi'),('nghi hoc','nghi hoc tam thoi'),('ky he','hoc ky phu'),('no','chua hoan thanh'),('diem ren luyen','ren luyen'),('hoc vuot','khoi luong dang ky'),('canh bao','xu ly hoc vu'),('bang xuat sac','hang tot nghiep'),('bang gioi','hang tot nghiep'),('loai xuat sac','xep hang tot nghiep'),('loai gioi','xep hang tot nghiep'),('xet bang','xep hang tot nghiep'),('bang','cap bang'),('mon bat buoc','hoc phan bat buoc'),('chua qua','chua tich luy'),('vang thi','khong du thi'),('thi cuoi ky','thi ket thuc hoc phan'),('quy doi diem','cach tinh diem trung binh chung'),('cong nhan tin chi','cong nhan ket qua hoc tap'),('dang ky toi da','khoi luong dang ky'),('canh bao','xu ly hoc vu'),('ket qua hoc phan','ket qua hoc tap'),('giay xac nhan om','ly do chinh dang'),('diem thi','kiem tra danh gia'),('so tin chi duoc phep dang ky','so tin chi dang ky hoc'),('canh bao ket qua hoc tap','xu ly hoc vu')]
 @dataclass(frozen=True)
 class Evidence:
     title:str; text:str; path:str; sha:str; url:str|None; status:str; article:int|None=None; paragraph:int|None=None; chunk:object=None
 
 def public_query(q,prior):
     n=norm(q)
-    if not 5<=len(q)<=700 or PRIVATE.search(n) or UNSAFE.search(n) or re.search(r'\S+@\S+|https?://',q,re.I):return None
+    # A request about recognition BY UET can mention the origin institution.
+    # Do not interpret this as permission to answer that institution's rules.
+    transfer=bool(re.search(r'\b(?:cong nhan|chuyen doi)\b',n) and re.search(r'\b(?:tin chi|ket qua hoc tap|ket qua hoc phan|hoc phan|mon hoc)\b',n) and re.search(r'\b(?:ve|tai|cua|sang) uet\b',n) and not re.search(r'\b(?:so sanh|phan biet|khac nhau)\b',n))
+    safety_text=re.sub(r'\btruong khac\b','co so dao tao khac',n) if transfer else n
+    if not 5<=len(q)<=700 or PRIVATE.search(n) or UNSAFE.search(safety_text) or re.search(r'\S+@\S+|https?://',q,re.I):return None
     kind=prior.get('kind')
     if kind in ('student','advisor_mission','advisor_task','semantic_task','advisor_agent','advisor_experience_cpa'):return None
     if kind=='advisor_graduation_scenario':
@@ -80,28 +89,48 @@ def qd_candidates(root,q,holds):
 
 def ranked(q,items,limit=5):
     base=terms_for(q); expanded=set(base); n=norm(q)
+    if not re.search(r'\b(?:can bo|giang vien|coi thi|cham thi)\b',n) and not ('3626' in n and re.search(r'\bdieu \d{1,2}\b',n)):
+        items=[p for p in items if not re.search(r'\b(?:can bo|giang vien)\b',norm(p.title.split(' – ')[-1])) or p.article is None]
     from advisor_structured_corpus import phrases
     qp=phrases(q)
     for a,b in SYNONYMS:
         if re.search(r'\b'+a+r'\b',n):expanded.update(terms_for(b))
     if not base:return []
     docs=[terms_for(p.title+' '+p.text) for p in items]; df=Counter(w for d in docs for w in d); out=[]
+    # Recognize phrases in both their original and synonymous forms, and
+    # emphasize specific concepts rather than common isolated tokens.
+    focus_phrases={b for a,b in SYNONYMS if re.search(r'\b'+a+r'\b',n)}
     for p,d in zip(items,docs):
         h=terms_for(p.title); b=terms_for(p.text); hit=expanded&d
         if len(hit)<2 or not(base&b):continue
         score=sum(math.log(1+(len(items)+1)/(df[w]+1))*(1.4 if w in base else .6)*(1.4 if w in h else 1) for w in hit)
         score*=1+.3*min(5,len(qp&phrases(p.title+' '+p.text)))
+        title=norm(p.title.split(' – ')[-1]); body=norm(p.text)
+        # Explicit subject/object phrases outweigh a generic shared word.
+        score+=sum(3.0 if phrase in title else 1.5 for phrase in focus_phrases if re.search(r'\b'+re.escape(phrase)+r'\b',title+' '+body))
+        if re.search(r'\b(?:tot nghiep|ra truong|cap bang)\b',n) and re.search(r'\b(?:tot nghiep|cap bang)\b',title):score*=2
+        # A student question cannot be answered by a provision about exam staff.
+        if not re.search(r'\b(?:can bo|giang vien|coi thi|cham thi)\b',n) and re.search(r'\b(?:can bo|giang vien)\b',title):score*=.2
         score/=1+len(d)/180
         out.append((score,p))
     out.sort(key=lambda x:-x[0])
     # Generic phrases such as "đào tạo" or "học tập" cannot identify an article.
     # Compare complete title phrases, including domain aliases, before expanding.
     a=article_match(q,items)
+    if len(policy_topics(q))>1 or re.search(r'\b(?:dang ky|khoi luong dang ky)\b',n) and re.search(r'\bcanh bao\b',n):a=None
     if a is not None:
         primary=[p for p in items if p.article==a]
         if len(primary)<=limit+2 and sum(len(p.text) for p in primary)<=5600:return primary
         return [p for _,p in out if p.article==a][:limit]
-    return [p for _,p in out[:limit]]
+    # Preserve different provisions for compound questions. A large article
+    # must not monopolize the limited evidence window.
+    chosen=[];counts=Counter()
+    for score,p in out:
+        key=p.article if p.article is not None else p.path
+        if counts[key]>=2:continue
+        chosen.append(p);counts[key]+=1
+        if len(chosen)>=limit:break
+    return chosen
 
 def article_match(q,items):
     n=norm(q); explicit={int(x) for x in re.findall(r'\bdieu (\d{1,2})\b',n)} if '3626' in n else set()
@@ -113,11 +142,12 @@ def article_match(q,items):
     for p in items:
         if p.article is None:continue
         title=norm(p.title.split(' – ')[-1]);words=title.split()
+        if not explicit and not re.search(r'\b(?:can bo|giang vien|coi thi|cham thi)\b',n) and re.search(r'\b(?:can bo|giang vien)\b',title):continue
         # Longest exact contiguous phrase, excluding generic pairs.
         for l in range(2,min(7,len(words))+1):
             for i in range(len(words)-l+1):
                 phrase=' '.join(words[i:i+l])
-                if phrase not in generic and any(re.search(r'\b'+re.escape(phrase)+r'\b',t) for t in texts):
+                if phrase not in generic and (l>=3 or l==len(words)) and any(re.search(r'\b'+re.escape(phrase)+r'\b',t) for t in texts):
                     matches[p.article]=max(matches.get(p.article,0),l)
     if not matches:return None
     ranked_titles=sorted(matches.items(),key=lambda x:-x[1])
@@ -177,6 +207,13 @@ def collect(library,q,diagnostics=None):
         for p in items:add(p)
         diagnostics['selected_passages']=len(out)
         return out
+    if items and TRAINING.search(norm(q)) and not NON_QD.search(norm(q)) and not ys:
+        # A pinned policy provision has a known edition and scope. Do not
+        # crowd it out with an unrelated admissions notice or older archive.
+        for p in items:add(p)
+        if out:
+            diagnostics['selected_passages']=len(out)
+            return out
     if NON_QD.search(norm(q)):
         for p in raw_items[:4]:add(p)
         for p in items[:2]:add(p)
@@ -211,7 +248,7 @@ def synthesis_payload(q,items):
         sources.append({'id':f'P{i+1}','title':title,'edition':p.status,'text':p.text})
     schema=json.loads(json.dumps(SCHEMA))
     schema['properties']['claims']['items']['properties']['id']['enum']=[x['id'] for x in sources]
-    return {'model':SYNTHESIS_MODEL,'stream':False,'think':False,'format':schema,'keep_alive':'10m',
+    return {'model':synthesis_model(),'stream':False,'think':False,'format':schema,'keep_alive':'10m',
         'options':{'temperature':0,'num_ctx':4096,'num_predict':420},'messages':[
         {'role':'system','content':COMPACT_SYSTEM},
         {'role':'user','content':json.dumps({'question':q,'sources':sources},ensure_ascii=False,separators=(',',':'))}]}
@@ -223,11 +260,11 @@ def infer(q,items,diagnostics=None):
     class NoRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self,*a,**k):return None
     payload=synthesis_payload(q,items)
-    dgs.update(synthesis_model=SYNTHESIS_MODEL,prompt_chars=sum(len(x['content']) for x in payload['messages']),num_predict=420)
+    dgs.update(synthesis_model=payload['model'],prompt_chars=sum(len(x['content']) for x in payload['messages']),num_predict=420)
     req=urllib.request.Request('http://127.0.0.1:11434/api/chat',data=json.dumps(payload,ensure_ascii=False).encode(),headers={'Content-Type':'application/json'})
     start=monotonic()
     try:
-        with urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect()).open(req,timeout=limit_timeout(25)) as r:
+        with urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect()).open(req,timeout=limit_timeout(40 if payload['model']!=SYNTHESIS_MODEL else 25)) as r:
             d=json.loads(r.read(262145))
     finally:dgs['generation_ms']=round((monotonic()-start)*1000,2)
     for k in ('total_duration','load_duration','prompt_eval_duration','eval_duration'):
@@ -321,15 +358,30 @@ def route(library,q,prior,model=None,diagnostics=None):
         if model is None:
             direct=direct_reference(library,effective,items,diagnostics)
             if direct is not None:return direct
-        if model is None:
-            from advisor_evidence_select import select_and_render, reference_request
-            if reference_request(effective):return select_and_render(library,effective,items,diagnostics)
+        from advisor_evidence_select import select_and_render, reference_request
+        from advisor_policy_reference import partial_reference
+        prefer_synthesis = model is None and synthesis_model()!=SYNTHESIS_MODEL
+        if model is None and not prefer_synthesis and reference_request(effective):
+            selected=select_and_render(library,effective,items,diagnostics)
+            if selected is not None:
+                return selected
+            return partial_reference(library,effective,items,diagnostics)
+        def recover_selection():
+            if prefer_synthesis and reference_request(effective):
+                diagnostics['synthesis_failure']=diagnostics.get('outcome') or diagnostics.get('validation_reason') or 'unresolved'
+                return select_and_render(library,effective,items,diagnostics)
+            return partial_reference(library,effective,items,diagnostics) if model is None else None
         from time import monotonic
-        t=monotonic();obj=model(effective,items) if model else infer(effective,items,diagnostics);diagnostics['generation_ms']=round((monotonic()-t)*1000,2)
-        if obj is None and diagnostics.get('outcome'):return None
+        t=monotonic()
+        try:obj=model(effective,items) if model else infer(effective,items,diagnostics)
+        except (TimeoutError,OSError):
+            diagnostics['outcome']='model_timeout_or_unavailable'
+            return recover_selection()
+        diagnostics['generation_ms']=round((monotonic()-t)*1000,2)
+        if obj is None and diagnostics.get('outcome'):return recover_selection()
         validated=checked(obj,items,effective,diagnostics,strict=(model is None))
         if not validated:
-            diagnostics.setdefault('outcome','model_output_rejected');return None
+            diagnostics.setdefault('outcome','model_output_rejected');return recover_selection()
         claims,missing=validated;used=list(dict.fromkeys(p for _,p,_ in claims))
         from advisor_structured_corpus import periods, curriculum_scope
         from reference_knowledge import cohort_candidate
@@ -351,7 +403,7 @@ def route(library,q,prior,model=None,diagnostics=None):
         if any(p.status=='historical_reference' for p in used):lines.append('Có sử dụng bản lịch sử từng được giữ để đối chiếu phiên bản; không dùng mức gốc làm mức thu sau điều chỉnh hoặc kết luận hiệu lực hiện hành.')
         sources=[{'source_path':p.path,'sha256':p.sha,'source_url':p.url,'review_status':p.status} for p in used]
         r=response('\n\n'.join(lines),'grounded_public_synthesis',['multi_source_retrieval','model_synthesis'],sources)
-        r['metadata'].update(engine_mode='ADVISOR_EVIDENCE',inference_source='local_grounded_synthesis',model_name=SYNTHESIS_MODEL,source_label='Tổng hợp bằng chứng UET',source_path=used[0].path,sha256=used[0].sha,advisor_evidence='\n\n'.join(p.title+' — '+quote for _,p,quote in claims),articles=[{'article':p.article,'clause':p.paragraph} for p in used if p.article is not None],quality_qualified=False,reference_only=True,grounded_claim_count=len(claims),semantic_verified=False)
+        r['metadata'].update(engine_mode='ADVISOR_EVIDENCE',inference_source='local_grounded_synthesis',model_name=synthesis_model(),source_label='Tổng hợp bằng chứng UET',source_path=used[0].path,sha256=used[0].sha,advisor_evidence='\n\n'.join(p.title+' — '+quote for _,p,quote in claims),articles=[{'article':p.article,'clause':p.paragraph} for p in used if p.article is not None],quality_qualified=False,reference_only=True,grounded_claim_count=len(claims),semantic_verified=False)
         diagnostics['outcome']='generated_checked';r['metadata']['grounded_retrieval']=dict(diagnostics)
         return r,{'kind':'grounded_public','question':effective[:700]}
     except (OSError,ValueError,KeyError,TypeError,AttributeError,IndexError,UnicodeError) as exc:
