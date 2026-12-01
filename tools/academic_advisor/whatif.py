@@ -22,17 +22,26 @@ def format_d(x,places=2):
     return str(x.quantize(Decimal('1').scaleb(-places),rounding=ROUND_HALF_UP)).replace('.',',')
 
 def simulate(question):
+    from advisor_query_language import normalize
+    question=normalize(question)
+    # Colloquial credit unit following an explicit number.
+    question=re.sub(r"(?<=\d)\s+tín\b(?!\s+chỉ)"," tín chỉ",question,flags=re.I)
     q=norm(question)
     target_query=bool(re.search(r'\b(?:muon|nang|len|muc tieu)\b',q) and re.search(r'\b(?:gpa|cpa)\b',q) and re.search(r'\b(?:tin chi|gpa can|gpa ky)\b',q))
-    if not (TRIGGER.search(q) or target_query or re.search(r'\b(?:tinh cpa|cpa moi|cpa se|cpa du kien)\b',q)) or not re.search(r'\b(?:cpa|gpa tich luy|diem trung binh (?:chung )?tich luy)\b',q):return None
+    projected=bool(re.search(r'\bcpa\b',q) and re.search(r'\bgpa\b',q) and re.search(r'\b(?:len|xuong|tang|giam|bao nhieu|thi sao|thay doi|tinh)\b',q))
+    if not (TRIGGER.search(q) or target_query or projected or re.search(r'\b(?:tinh cpa|cpa moi|cpa se|cpa du kien|cpa con|cpa bao nhieu)\b',q)) or not re.search(r'\b(?:cpa|gpa tich luy|diem trung binh (?:chung )?tich luy)\b',q):return None
     # Only handle explicit calculations, not mixed administrative/eligibility queries.
-    if re.search(r'\b(?:hoc bong|hoc phi|du dieu kien|tot nghiep|canh bao|buoc thoi hoc|chuyen nganh|bao luu|rut hoc phan|hoc vuot|ngoai le|hoc lai|cai thien diem|thay diem|thay the|khong dat|khong qua mon)\b',q):return None
+    if re.search(r'\b(?:hoc bong|hoc phi|du dieu kien|tot nghiep|canh bao|buoc thoi hoc|chuyen nganh|bao luu|rut hoc phan|hoc vuot|ngoai le|hoc lai|hoc cai thien|cai thien diem|thay diem|thay the|khong dat|khong qua mon)\b',q):return None
     def incomplete(reason):
         return {'answer':reason+'\n\nĐể mô phỏng, bạn có thể nhập:\n'+EXAMPLE+'\nHoặc: '+GOAL_EXAMPLE+'\nChỉ dùng CPA tích lũy độc lập và số tín chỉ thực sự được tính vào CPA, không dùng GPA học kỳ thay CPA.', 'status':'needs_inputs','inputs':{}}
     # Goal phrase contains CPA too: remove it before parsing current CPA.
     # Preserve decimal punctuation; normalize common unaccented labels without touching numbers.
     def folded(s):return ''.join(c for c in unicodedata.normalize('NFD',s.lower().replace('đ','d')) if not unicodedata.combining(c))
     question=folded(question);goal_pattern=folded(GOAL)
+    # Validate explicitly labelled quantities even when another input is absent.
+    labelled_scores=re.findall(r'\b(?:cpa|gpa)(?: (?:hien tai|ky toi|ky sau|hoc ky toi|hoc ky sau|moi|du kien))?\s*[:=]?\s*'+NUM,question)
+    if any(not 0<=Decimal(v.replace(',','.'))<=4 for v in labelled_scores):return incomplete('CPA và GPA phải nằm trong thang 0–4.')
+    if re.search(r'(?<![\d.,])(?:0|[-−]\s*\d+)\s*(?:tin chi|tc)\s*(?:moi|them)\b',question):return incomplete('Số tín chỉ mới cần là số nguyên dương. Nếu không có tín chỉ mới được tính, phép tính tích lũy kỳ mới không áp dụng.')
     goals=re.findall(goal_pattern,question,re.I); rest=re.sub(goal_pattern,'',question,flags=re.I)
     if target_query and not goals:
         implicit=r'\b(?:muon nang len|muon len|nang len|nang cpa len|nang diem cpa len)\s*'+NUM
@@ -40,15 +49,19 @@ def simulate(question):
     # Natural sentence forms: CPA X with N credits; next semester M credits at GPA Y.
     alternatives={
         'earned': r'\b(?:cpa|gpa tích lũy|điểm trung bình tích lũy|điểm trung bình chung tích lũy)\s*(?:của mình|của em|của tôi)?\s*(?:hiện tại|ban đầu|đang là|đang|là)?\s*[:=]?\s*[+-]?\d{1,3}(?:[.,]\d{1,2})?\s+(?:với|trên)\s+'+NUM+r'\s*(?:tín chỉ|tc)\b',
-        'new': r'\b(?:kỳ tới|học kỳ tới|kỳ sau|học kỳ sau|kỳ mới)\s+(?:học|tích lũy)\s+'+NUM+r'\s*(?:tín chỉ|tc)\b',
-        'gpa': r'\b(?:kỳ tới|học kỳ tới|kỳ sau|học kỳ sau|kỳ mới)\s+(?:học|tích lũy|thêm)\s+[+-]?\d{1,3}(?:[.,]\d{1,2})?\s*(?:tín chỉ|tc)\s+(?:và\s+)?(?:(?:đạt|có|với)\s+)?gpa\s*[:=]?\s*'+NUM,
+        'new': r'\b(?:kỳ tới|học kỳ tới|kỳ sau|học kỳ sau|kỳ mới)\s+(?:(?:học|tích lũy)\s+)?'+NUM+r'\s*(?:tín chỉ|tc)\b',
+        'gpa': r'\b(?:kỳ tới|học kỳ tới|kỳ sau|học kỳ sau|kỳ mới)\s+(?:(?:học|tích lũy|thêm)\s+)?[+-]?\d{1,3}(?:[.,]\d{1,2})?\s*(?:tín chỉ|tc)\s+(?:và\s+)?(?:(?:đạt|có|với)\s+)?gpa\s*[:=]?\s*'+NUM,
     }
     values={}
     for key,pattern in FIELDS.items():
         matches=re.findall(folded(pattern),rest,re.I)
         if key in alternatives:matches+=re.findall(folded(alternatives[key]),rest,re.I)
-        if key=='new':matches+=re.findall(r'\b(?:chi\s+)?con\s+'+NUM+r'\s*(?:tin chi|tc)\s+moi\b',rest,re.I)
+        if key=='earned':
+            matches+=re.findall(r'\b'+NUM+r'\s*(?:tin chi|tc)\s+(?:(?:da tich luy|da tinh|da duoc tinh|tinh vao|da tinh vao)\s+)?cpa\s*[:=]?\s*\d(?:[.,]\d+)?',rest,re.I)
+            matches+=re.findall(r'\b(?:da tinh|da duoc tinh)\s*'+NUM+r'\s*(?:tin chi|tc)\s*(?:vao|cho)\s*cpa\b',rest,re.I)
+        if key=='new':matches+=re.findall(r'\b(?:(?:chi\s+)?con\s+|(?:chi\s+)?trong\s+)'+NUM+r'\s*(?:tin chi|tc)\s+(?:moi|nua)\b',rest,re.I)
         if key=='gpa':
+            matches+=re.findall(r'\b(?:hoc them|tich luy them|them)\s+\d+\s*(?:tin chi|tc)\s+(?:(?:dat|voi|co)\s+)?gpa\s*[:=]?\s*'+NUM,rest,re.I)
             matches+=re.findall(r'\b(?:hoc them|tich luy them|them)\s+\d+\s*(?:tin chi|tc)\s*[,;]?\s*(?:va\s+)?(?:dat|voi|co)\s+gpa\s*[:=]?\s*'+NUM,rest,re.I)
             matches+=re.findall(r'\b(?:hoc them|tich luy them|them)\s+[0-9]+\s*(?:tin chi|tc)(?:\s+hoan toan moi|\s+moi)?\s+(?:va\s+)?(?:voi|dat|co)\s+GPA\s*[:=]?\s*'+NUM,rest,re.I)
         matches=list(dict.fromkeys(Decimal(v.replace(',','.')) for v in matches))

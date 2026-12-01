@@ -8,6 +8,10 @@ from advisor_structured_corpus import terms,phrases,meaningful,retrieval_family,
 from advisor_source_render import mapped_row,render_picked
 from advisor_source_precision import programs
 from local_slm import OLLAMA_TAG
+
+def selection_model():
+    # ID-only selection stays on the small pinned local model.
+    return OLLAMA_TAG
 from advisor_evidence_focus import narrow, finalize_focus
 
 
@@ -35,7 +39,7 @@ def candidates(q,items):
 
 def selection_payload(q,options):
     ids=[f'P{i+1}' for i in range(len(options))]
-    return {'model':OLLAMA_TAG,'stream':False,'think':False,'keep_alive':'10m',
+    return {'model':selection_model(),'stream':False,'think':False,'keep_alive':'10m',
       'options':{'temperature':0,'num_ctx':4096,'num_predict':96},
       'format':{'type':'object','properties':{'ids':{'type':'array','maxItems':min(4,len(ids)),'uniqueItems':True,'items':{'type':'string','enum':ids}}},'required':['ids'],'additionalProperties':False},
       'messages':[{'role':'system','content':'Chọn các mã đoạn nguồn trực tiếp trả lời câu hỏi. Không viết câu trả lời, không chép lại dữ liệu. Chọn đủ các phần được hỏi, đúng năm, khóa, bậc học, đối tượng. Chọn tối đa 4 đoạn, ưu tiên nội dung trực tiếp; không chọn tất cả chỉ vì cùng chủ đề. Không chọn tiêu đề rỗng hoặc nội dung không liên quan. Không chọn nếu nguồn không có căn cứ. Chỉ JSON {"ids":["P1"]}.'},
@@ -46,11 +50,11 @@ def choose(q,options,diag):
     from advisor_interactive_budget import limit_timeout
     class NoRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self,*a,**k):return None
-    payload=selection_payload(q,options);diag.update(synthesis_model=OLLAMA_TAG,num_predict=96,prompt_chars=sum(len(x['content']) for x in payload['messages']),selection_protocol='ids_only')
+    payload=selection_payload(q,options);diag.update(synthesis_model=payload['model'],num_predict=96,prompt_chars=sum(len(x['content']) for x in payload['messages']),selection_protocol='ids_only')
     req=urllib.request.Request('http://127.0.0.1:11434/api/chat',data=json.dumps(payload,ensure_ascii=False).encode(),headers={'Content-Type':'application/json'})
     t=time.monotonic()
     try:
-        with urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect()).open(req,timeout=limit_timeout(25)) as r:d=json.loads(r.read(262145))
+        with urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect()).open(req,timeout=limit_timeout(40 if payload['model']!=OLLAMA_TAG else 25)) as r:d=json.loads(r.read(262145))
         diag['done_reason']=d.get('done_reason')
         for k in ('total_duration','load_duration','prompt_eval_duration','eval_duration'):
             if isinstance(d.get(k),(int,float)):diag[k+'_ms']=round(d[k]/1e6,2)
@@ -89,7 +93,12 @@ def select_and_render(library,q,items,diag,selector=None):
     picked=finalize_focus(q,options,picked)
     if not picked:diag['outcome']='selector_no_focused_choice';return None
     diag['selected_reference_units']=len(picked)
-    result=render_picked(library,q,picked,diag,'selected_reference')
+    from advisor_policy_reference import relevant
+    pinned=all(relevant(q,p) for p,_ in picked)
+    result=render_picked(library,q,picked,diag,'article_reference' if pinned else 'selected_reference')
     if result:
-        r,ctx=result;diag['outcome']='selected_reference_partial';r['metadata'].update(inference_source='local_evidence_selection',model_name=OLLAMA_TAG,grounded_retrieval=dict(diag));return r,ctx
+        r,ctx=result;diag['outcome']='selected_reference_partial'
+        if pinned:
+            r['answer']='Thông tin từ các điều khoản liên quan (chưa xác minh đủ mọi phần của câu hỏi):\n\n'+r['answer']
+        r['metadata'].update(inference_source='local_evidence_selection',model_name=selection_model(),grounded_retrieval=dict(diag));return r,ctx
     return None
