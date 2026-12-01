@@ -71,6 +71,15 @@ def _verify_answer_grounding(
     # 2. Check substantive anchor tokens of the question
     s_uni_set = set(_tokenize(s_clean, include_bigrams=False, expand_synonyms=True))
 
+    # Reject explicit unsupported campus/external topics if absent from the snippet
+    for unsupported_phrase in (
+        "gửi xe", "trông xe", "quá hạn", "trễ sách", "thư viện", "cấp lại thẻ",
+        "làm lại thẻ", "căng tin", "suất ăn", "đồng phục", "bảo hiểm y tế", "bhyt",
+        "vàng sjc", "giá vàng", "mext", "ký túc xá", "nội trú",
+    ):
+        if unsupported_phrase in q_clean and unsupported_phrase not in s_clean:
+            return False
+
     anchor_tokens = [
         t for t in q_uni
         if t not in _GROUNDING_GENERIC_WORDS and not (t.isdigit() and len(t) == 4)
@@ -87,14 +96,17 @@ def _verify_answer_grounding(
             return False
         return bm25_score >= (0.5 if is_small_index else 15.0)
 
-    oov_tokens = [t for t in anchor_tokens if t not in idf_map and len(t) >= 2 and not t.isdigit()]
-    matched_anchors = [t for t in anchor_tokens if t in s_uni_set]
+    inst_boilerplate = {"uet", "đhqghn", "hà", "nội", "trường", "chính", "xác", "hôm"}
+    core_anchors = [t for t in anchor_tokens if t not in inst_boilerplate] or anchor_tokens
+
+    oov_tokens = [t for t in core_anchors if t not in idf_map and len(t) >= 2 and not t.isdigit()]
+    matched_anchors = [t for t in core_anchors if t in s_uni_set]
 
     if not matched_anchors:
         return bm25_score >= strong_bm25
-    if not is_small_index and oov_tokens and (len(matched_anchors) / len(anchor_tokens)) < 0.70:
+    if not is_small_index and oov_tokens and (len(matched_anchors) / len(core_anchors)) < 0.70:
         return False
-    if len(anchor_tokens) >= 2 and bm25_score < strong_bm25 and (len(matched_anchors) / len(anchor_tokens)) < 0.30:
+    if len(core_anchors) >= 2 and bm25_score < strong_bm25 and (len(matched_anchors) / len(core_anchors)) < 0.34:
         return False
 
     return True

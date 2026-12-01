@@ -1,10 +1,10 @@
 # studenthub_server.py — ChronoReg StudentHub FastAPI server
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 from typing import Optional, Literal
-import time, json, re
+import asyncio, os, sys, time, json, re
 from pathlib import Path
 from contextlib import asynccontextmanager
 from starlette.concurrency import run_in_threadpool
@@ -39,8 +39,41 @@ EVAL_DIR = REPO_ROOT / "runs" / "eval"
 # ---------------------------------------------------------------------------
 # FastAPI app
 # ---------------------------------------------------------------------------
+def _maybe_install_advisor_overlay() -> None:
+    """Ensure Hải Anh's Academic Advisor 2.0.0 flow is active even on direct uvicorn startup."""
+    if "PYTEST_CURRENT_TEST" in os.environ or "CHRONOREG_TEST_REPO" in os.environ:
+        return
+    self_mod = sys.modules[__name__]
+    if getattr(self_mod, "_chronoreg_product_installed", False):
+        return
+    advisor_dir = REPO_ROOT / "tools" / "academic_advisor"
+    if not (advisor_dir / "portable_runtime.py").is_file():
+        return
+    try:
+        if str(advisor_dir) not in sys.path:
+            sys.path.insert(0, str(advisor_dir))
+        os.environ.setdefault("CHRONOREG_GROUNDED_PILOT", "1")
+        key = os.environ.get("GEMINI_API_KEY", "").strip()
+        model = os.environ.get("GEMINI_MODEL", "gemini-3-flash-preview").strip()
+        if not key:
+            try:
+                from dotenv import load_dotenv
+                load_dotenv(REPO_ROOT / ".env", override=False)
+                key = os.environ.get("GEMINI_API_KEY", "").strip()
+                model = os.environ.get("GEMINI_MODEL", model).strip()
+            except Exception:
+                pass
+        if key == "your_gemini_api_key_here":
+            key = ""
+        import portable_runtime as _pr  # type: ignore[import-not-found]
+        _pr.install(self_mod, REPO_ROOT, key=key, model=model or "gemini-3-flash-preview", slm_url=None)
+    except Exception:
+        pass
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    await run_in_threadpool(_maybe_install_advisor_overlay)
     await run_in_threadpool(web_lora.preload)
     yield
 
@@ -416,17 +449,30 @@ def _build_metadata(
         if m:
             effective_year = int(m.group(1))
 
-    source_label = f"Căn cứ pháp lý: {doc_title or doc_id or 'Quy định UET'} | Năm: {effective_year or 'N/A'} | SHA-256: {sha256_short or 'N/A'}"
-
     p = pred or {}
+    ans_origin = p.get("answer_origin")
+    if ans_origin == "hybrid_data_and_external":
+        source_type = "hybrid_data_and_external"
+        source_label = "⚖️ Kết hợp Data nội bộ & Tri thức mở rộng Gemini (Đã đối chiếu chọn bản đầy đủ hơn)"
+    elif ans_origin == "external_preferred":
+        source_type = "external_open_world"
+        source_label = "🌐 Tri thức mở rộng & Gemini AI (Được chọn sau khi đối chiếu với Data nội bộ)"
+    elif not doc_id and ans_origin in ("external_kb_gemini", "open_world_gemini", "external_kb_offline"):
+        source_type = "external_open_world"
+        source_label = "🌐 Tri thức mở rộng & Gemini AI (Ngoài văn bản quy chế nội bộ của project)"
+    else:
+        source_type = "rag_retrieval"
+        source_label = f"Căn cứ pháp lý: {doc_title or doc_id or 'Quy định UET'} | Năm: {effective_year or 'N/A'} | SHA-256: {sha256_short or 'N/A'}"
+
     return {
         "doc_id": doc_id,
         "doc_title": doc_title,
         "effective_year": effective_year,
         "sha256_short": sha256_short,
         "superseded_warning": superseded_warning,
-        "source_type": "rag_retrieval",
+        "source_type": source_type,
         "source_label": source_label,
+        "answer_origin": ans_origin,
         "llm_used": bool(
             p.get("llm_used", False)
             or p.get("inference_source") in ("ollama_local", "remote_gpu", "gemini_api")
@@ -769,15 +815,65 @@ def regenerate_class_roster(req: Optional[RegenerateRosterRequest] = None):
 
 
 @app.get("/api/latest-news")
-def get_latest_news():
-    payload = _news_scraper.get_latest_or_cached(limit=10)
-    return JSONResponse(content=payload)
+def get_latest_news(
+    realtime: bool = False,
+    refresh: bool = False,
+    max_age: int = 45,
+):
+    if refresh:
+        payload = _news_scraper.scrape_latest(limit=10)
+    elif realtime:
+        payload = _news_scraper.get_latest_or_cached(limit=10, max_age_seconds=max(10, int(max_age)))
+    else:
+        payload = _news_scraper.get_latest_or_cached(limit=10)
+    return JSONResponse(content=payload, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/latest-news/stream")
+async def stream_latest_news(interval_seconds: int = 45):
+    """Realtime Server-Sent Events (SSE) stream that auto-crawls UET announcements periodically."""
+    poll_interval = max(15, min(int(interval_seconds), 300))
+
+    async def event_generator():
+        try:
+            initial = await run_in_threadpool(
+                _news_scraper.get_latest_or_cached,
+                10,
+                30.0,
+            )
+            yield f"event: news\ndata: {json.dumps(initial, ensure_ascii=False)}\n\n"
+            elapsed = 0
+            while True:
+                await asyncio.sleep(15)
+                elapsed += 15
+                if elapsed >= poll_interval:
+                    elapsed = 0
+                    updated = await run_in_threadpool(
+                        _news_scraper.get_latest_or_cached,
+                        10,
+                        float(poll_interval),
+                    )
+                    yield f"event: news\ndata: {json.dumps(updated, ensure_ascii=False)}\n\n"
+                else:
+                    yield ": heartbeat\n\n"
+        except asyncio.CancelledError:
+            return
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-store, no-cache, must-revalidate",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
+        },
+    )
 
 
 @app.post("/api/scrape-latest")
 def scrape_latest_news():
     payload = _news_scraper.scrape_latest(limit=10)
-    return JSONResponse(content=payload)
+    return JSONResponse(content=payload, headers={"Cache-Control": "no-store"})
 
 
 @app.post("/api/chat")

@@ -79,12 +79,16 @@ def _extract_yaml_frontmatter_meta(raw_text: str) -> dict[str, str]:
 
 
 def _clean_bilingual_course_name(raw_cell: str) -> str:
-    """Strip italic or appended English course titles without cutting Vietnamese words like 'Minh' or 'Anh'."""
+    """Strip italic or appended English course titles without cutting Vietnamese words like 'Minh', 'Anh', or 'kinh doanh'."""
     s = re.sub(r"\*[A-Za-z0-9\s,.:;&()/'–-]+\*", " ", raw_cell)
-    s = _strip_html_and_ocr_noise(s)
-    tokens = s.split()
+    s2 = re.sub(r"_[A-Za-z0-9\s,.:;&()/'–-]+_", " ", s)
+    had_explicit_italic_en = (s != raw_cell) or (s2 != s)
+    s_clean = _strip_html_and_ocr_noise(s2)
+    if had_explicit_italic_en:
+        return s_clean
+    tokens = s_clean.split()
     if len(tokens) < 3:
-        return s
+        return s_clean
 
     eng_start = len(tokens)
     for idx in range(len(tokens) - 1, 0, -1):
@@ -120,7 +124,7 @@ def _clean_bilingual_course_name(raw_cell: str) -> str:
             or (len(tail) == 1 and tail[0].strip("(),.:;-").lower() in _SINGLE_EN_COURSE_WORDS)
         ):
             return " ".join(tokens[:eng_start]).strip(" -–,")
-    return s
+    return s_clean
 
 
 def _fix_ocr_and_dates(text: str) -> str:
@@ -476,20 +480,45 @@ def _build_compact_table_context(
     return " | ".join(dict.fromkeys(p for p in parts if p))
 
 
-def _extract_curriculum_courses(raw_text: str) -> list[tuple[str, str, str]]:
-    """Extract (course_code, clean_vi_name, credits) tuples from a curriculum markdown file."""
+def _extract_curriculum_courses_with_sections(raw_text: str) -> list[tuple[str, str, str, str, str]]:
+    """Extract (course_code, clean_vi_name, credits, block_kind, subgroup_title) from curriculum tables.
+
+    Repairs PDF page-break rows where the Vietnamese course title sits on 1-2 code-less rows
+    immediately preceding the row containing the course code and italicized English title.
+    """
     s_raw = unicodedata.normalize("NFC", raw_text.lstrip("\ufeff").replace("\r\n", "\n"))
     s_no_fm = re.sub(r"\A---\s*\n.*?\n---\s*\n", "", s_raw, flags=re.DOTALL)
     lines = [l.strip() for l in s_no_fm.splitlines() if l.strip()]
 
-    courses: list[tuple[str, str, str]] = []
+    courses: list[tuple[str, str, str, str, str]] = []
     seen_pairs: set[tuple[str, str]] = set()
+    block_kind = "general"
+    subgroup_title = ""
+    pending_vi_parts: list[str] = []
+
+    _VI_COURSE_ACRONYMS = {"httt", "cntt", "khmt", "ktmt", "ai", "iot", "web", "gis", "erp", "bi"}
+    _VI_DIACRITIC_RE = re.compile(r"[àáảãạăắằẳẵặâấầẩẫậèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỷỹỵđ]", re.IGNORECASE)
+
     for l in lines:
         if not (l.startswith("|") and l.endswith("|")):
+            if l.startswith("#"):
+                ll_txt = _clean_markdown_line(l).lower()
+                if "tự chọn" in ll_txt:
+                    block_kind = "elective"
+                elif "bổ trợ" in ll_txt and "kỹ năng bổ trợ" not in ll_txt:
+                    block_kind = "supplementary"
+                elif "bắt buộc" in ll_txt:
+                    block_kind = "compulsory"
+            pending_vi_parts.clear()
             continue
-        raw_cells = [c.strip() for c in l.strip("|").split("|")]
+        if _TABLE_SEP_RE.match(l):
+            continue
+        raw_cells = [c.strip() for c in l[1:-1].split("|")]
         if len(raw_cells) < 3:
             continue
+
+        joined_clean = " ".join(_strip_html_and_ocr_noise(c) for c in raw_cells if c.strip())
+        jc_low = joined_clean.lower()
 
         code_idx = -1
         for idx_c in range(min(3, len(raw_cells))):
@@ -497,10 +526,83 @@ def _extract_curriculum_courses(raw_text: str) -> list[tuple[str, str, str]]:
             if re.match(r"^(?:UET\.)?[A-Z]{2,4}\s*\d{4}[A-Z]?\b", c_cand):
                 code_idx = idx_c
                 break
-        if code_idx >= 0 and code_idx + 1 < len(raw_cells):
+
+        if code_idx < 0:
+            # Detect section / sub-group headers vs PDF-split Vietnamese course name prefix rows
+            c0 = _strip_html_and_ocr_noise(raw_cells[0]).strip()
+            c1 = _strip_html_and_ocr_noise(raw_cells[1]).strip() if len(raw_cells) > 1 else ""
+            c2_raw = raw_cells[2] if len(raw_cells) > 2 else ""
+            c2 = _strip_html_and_ocr_noise(c2_raw).strip()
+
+            if re.fullmatch(r"(?:I|II|III|IV)", c0):
+                block_kind = "general"
+                subgroup_title = ""
+                pending_vi_parts.clear()
+                continue
+            if "tự chọn" in jc_low:
+                if "thay thế khóa luận" not in jc_low and "danh sách các học phần tự chọn" not in jc_low:
+                    block_kind = "elective"
+                    subgroup_title = ""
+                pending_vi_parts.clear()
+                continue
+            if "bổ trợ" in jc_low and "kỹ năng bổ trợ" not in jc_low:
+                block_kind = "supplementary"
+                subgroup_title = "Khối kiến thức bổ trợ"
+                pending_vi_parts.clear()
+                continue
+            if "bắt buộc" in jc_low and "dự án (bắt buộc)" not in jc_low:
+                block_kind = "compulsory"
+                subgroup_title = ""
+                pending_vi_parts.clear()
+                continue
+            if "khóa luận" in jc_low or "khoá luận" in jc_low or "thay thế" in jc_low:
+                block_kind = "graduation"
+                subgroup_title = ""
+                pending_vi_parts.clear()
+                continue
+            if re.match(r"^v\.2\.\d+", c0.lower()) or "nhóm các h" in jc_low:
+                merged_grp = re.sub(r"\s+", " ", f"{c1} {c2}").strip()
+                merged_grp = (
+                    merged_grp.replace("Nhóm các họ và quản lý dữ c phần về Tích hợp dịch vụ liệu lớn", "Nhóm Tích hợp dịch vụ và quản lý dữ liệu lớn")
+                    .replace("Nhóm các h và phân tích ọc phần về Khoa học dữ liệu kinh doanh", "Nhóm Khoa học dữ liệu và phân tích kinh doanh")
+                )
+                subgroup_title = merged_grp[:110]
+                block_kind = "elective"
+                pending_vi_parts.clear()
+                continue
+
+            # Check if this code-less row holds the Vietnamese course title above the code row
+            is_table_header = any(k in jc_low for k in ("stt", "mã học phần", "số tín chỉ", "số giờ", "tổng cộng", "tổng số tín chỉ", "khối kiến th"))
+            is_pure_english_italic = bool(c2_raw and c2_raw.count("_") >= 2 and not _VI_DIACRITIC_RE.search(c2))
+            if not c0 and not c1 and c2 and not is_table_header and not is_pure_english_italic and len(c2) <= 75:
+                pending_vi_parts.append(c2)
+                if len(pending_vi_parts) > 2:
+                    pending_vi_parts = pending_vi_parts[-2:]
+            else:
+                pending_vi_parts.clear()
+            continue
+
+        if code_idx + 1 < len(raw_cells):
             c_code = re.sub(r"\s+", "", _strip_html_and_ocr_noise(raw_cells[code_idx]))
             c_code = re.sub(r"[\\*#]+$", "", c_code).strip()
-            c_name = _clean_bilingual_course_name(raw_cells[code_idx + 1])
+            name_cell = raw_cells[code_idx + 1]
+            name_cell_plain = _strip_html_and_ocr_noise(name_cell)
+            if pending_vi_parts:
+                vi_pref = " ".join(pending_vi_parts).strip()
+                pending_vi_parts.clear()
+                if not _VI_DIACRITIC_RE.search(name_cell_plain):
+                    c_name = vi_pref
+                else:
+                    c_name = _clean_bilingual_course_name(f"{vi_pref} {name_cell}")
+            else:
+                c_name = _clean_bilingual_course_name(name_cell)
+                # Preserve trailing Vietnamese acronyms like Web, HTTT, CNTT if stripped
+                for acr in _VI_COURSE_ACRONYMS:
+                    m_acr = re.search(rf"\b({acr})\b", name_cell_plain, re.IGNORECASE)
+                    if m_acr and m_acr.group(1).lower() not in c_name.lower() and _VI_DIACRITIC_RE.search(c_name):
+                        # Only restore if the acronym appeared right after Vietnamese words in name_cell_plain
+                        if re.search(rf"[àáảãạăắằẳẵặâấầẩẫậèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỷỹỵđ]\s+{acr}\b", name_cell_plain, re.IGNORECASE):
+                            c_name = f"{c_name} {m_acr.group(1)}"
             c_name = re.sub(r"([a-zđáàảãạăắằẳẵặâấầẩẫậéèẻẽẹêếềểễệíìỉĩịóòỏõọôốồổỗộơớờởỡợúùủũụưứừửữựýỳỷỹỵ])(\d)\b", r"\1 \2", c_name)
             c_cred = ""
             if code_idx + 2 < len(raw_cells):
@@ -511,8 +613,13 @@ def _extract_curriculum_courses(raw_text: str) -> list[tuple[str, str, str]]:
                 key = (c_code, c_cred)
                 if key not in seen_pairs:
                     seen_pairs.add(key)
-                    courses.append((c_code, c_name, c_cred))
+                    courses.append((c_code, c_name, c_cred, block_kind, subgroup_title))
     return courses
+
+
+def _extract_curriculum_courses(raw_text: str) -> list[tuple[str, str, str]]:
+    """Extract (course_code, clean_vi_name, credits) tuples from a curriculum markdown file."""
+    return [(c, n, cr) for c, n, cr, _, _ in _extract_curriculum_courses_with_sections(raw_text)]
 
 
 def _synthesize_curriculum_info(
@@ -551,8 +658,10 @@ def _synthesize_curriculum_info(
 
     all_courses: list[str] = []
     major_courses: list[str] = []
+    elective_by_grp: dict[str, list[str]] = {}
+    supp_courses: list[str] = []
 
-    for c_code, c_name, c_cred in _extract_curriculum_courses(raw_text):
+    for c_code, c_name, c_cred, b_kind, sub_grp in _extract_curriculum_courses_with_sections(raw_text):
         if len(c_name) > 3:
             entry = f"{c_name} ({c_code}, {c_cred} TC)" if c_cred else f"{c_name} ({c_code})"
             if entry not in all_courses:
@@ -562,6 +671,13 @@ def _synthesize_curriculum_info(
             if not is_gen_code and not is_gen_name:
                 if entry not in major_courses:
                     major_courses.append(entry)
+            if b_kind == "elective":
+                grp_key = sub_grp or "Các học phần tự chọn chuyên ngành"
+                if entry not in elective_by_grp.setdefault(grp_key, []):
+                    elective_by_grp[grp_key].append(entry)
+            elif b_kind == "supplementary":
+                if entry not in supp_courses:
+                    supp_courses.append(entry)
 
     chosen_courses = major_courses[:12] if len(major_courses) >= 4 else all_courses[:12]
     if chosen_courses:
@@ -570,6 +686,22 @@ def _synthesize_curriculum_info(
             f"[Tổng hợp các môn học / học phần ngành {prog_name}] "
             f"Chương trình đào tạo ngành {prog_name}{cohort_tag} gồm các môn học / học phần chuyên ngành tiêu biểu: "
             f"{', '.join(chosen_courses)}."
+        )
+
+    if elective_by_grp or supp_courses:
+        cohort_tag = f" ({cohort_scope})" if cohort_scope else ""
+        elec_segments: list[str] = []
+        total_elec_count = 0
+        for grp_name, items in elective_by_grp.items():
+            total_elec_count += len(items)
+            elec_segments.append(f"{grp_name} ({len(items)} môn): {', '.join(items)}")
+        if supp_courses:
+            total_elec_count += len(supp_courses)
+            elec_segments.append(f"Khối kiến thức bổ trợ tự chọn ({len(supp_courses)} môn): {', '.join(supp_courses)}")
+        out.append(
+            f"[Tổng hợp các môn học tự chọn ngành {prog_name}] "
+            f"Danh sách đầy đủ ({total_elec_count} học phần) các môn học tự chọn và bổ trợ ngành {prog_name}{cohort_tag}: "
+            f"{' ; '.join(elec_segments)}."
         )
 
     job_lines: list[str] = []
@@ -1732,6 +1864,8 @@ def _infer_doc_year_and_topic(d: dict[str, Any]) -> tuple[str, int, str]:
 
 def _truncate_at_boundary(text: str, max_len: int) -> str:
     """Truncate text cleanly at item or word boundaries instead of cutting mid-word."""
+    if "[Tổng hợp các môn học tự chọn" in text:
+        return text
     if len(text) <= max_len:
         return text
     if "[Tổng hợp các môn học" in text:
@@ -1929,7 +2063,13 @@ def extract_relevant_snippet(
     asks_unit_month = bool(re.search(r"(?:một|mỗi|1|/)\s*tháng|đồng\s*/\s*1?\s*tháng", ql))
     asks_unit_credit = bool(re.search(r"(?:một|mỗi|1|/)\s*tín\s*chỉ|đồng\s*/\s*1?\s*tín\s*chỉ", ql))
 
-    asks_curriculum_courses = any(k in ql for k in ("môn học", "môn gì", "những môn", "các học phần"))
+    asks_curriculum_courses = any(k in ql for k in ("môn học", "môn gì", "những môn", "các học phần", "môn tự chọn"))
+    asks_curriculum_electives = (
+        any(k in ql for k in ("tự chọn", "bổ trợ"))
+        and not asks_retake
+        and not asks_tuition_amount
+        and "học phí" not in ql
+    )
     asks_curriculum_jobs = any(k in ql for k in ("việc làm", "nghề nghiệp", "làm ở", "vị trí nào"))
     asks_cutoff_score = any(k in ql for k in ("điểm chuẩn", "điểm trúng tuyển"))
     ql_cutoff_flat = re.sub(r"\bcntt\s+nhật\s+bản\b", "công nghệ thông tin định hướng thị trường nhật bản", ql)
@@ -1952,7 +2092,6 @@ def extract_relevant_snippet(
 
     can_use_major_tuition_summary = (
         any(k in ql for k in ("học phí", "mức thu", "định mức", "đóng bao nhiêu", "nộp bao nhiêu"))
-        and not q_cohorts
         and not asks_retake
         and not asks_dual_degree
         and not asks_other_unit
@@ -1970,6 +2109,8 @@ def extract_relevant_snippet(
     if can_use_major_tuition_summary:
         for idx_m, l_m in enumerate(lines):
             if not l_m.startswith("[Tổng hợp học phí ngành "):
+                continue
+            if q_cohorts and not any(f"năm học {cy}-" in l_m for cy in q_cohorts):
                 continue
             m_hdr = re.match(r"^\[Tổng hợp học phí ngành\s+(.+?)\s+\(mã\s+(CN\d{1,2})\)", l_m)
             if not m_hdr:
@@ -2001,6 +2142,7 @@ def extract_relevant_snippet(
     asks_specific_course = bool(course_phrase or re.search(r"\b(?:uet\.)?[a-z]{3}\d{4}\b", ql))
     asks_curriculum_sub_detail = (
         asks_curriculum_courses
+        or asks_curriculum_electives
         or asks_specific_course
         or asks_curriculum_jobs
         or any(k in ql for k in ("định hướng", "chuyên ngành", "plo", "chuẩn đầu ra", "mục tiêu"))
@@ -2066,7 +2208,10 @@ def extract_relevant_snippet(
                     )
                     if not covers_plus:
                         continue
-            if line.startswith("[Tổng hợp các môn học") and not asks_curriculum_courses:
+            if line.startswith("[Tổng hợp các môn học tự chọn"):
+                if not asks_curriculum_electives:
+                    continue
+            elif line.startswith("[Tổng hợp các môn học") and (not asks_curriculum_courses or asks_curriculum_electives):
                 continue
             if line.startswith("[Tổng hợp vị trí việc làm") and not asks_curriculum_jobs:
                 continue
@@ -2406,6 +2551,9 @@ def extract_relevant_snippet(
             if "thay thế quyết định" in body_lower or "thay thế văn bản" in body_lower or "bị thay thế hoàn toàn" in body_lower:
                 bonus += 32.0
                 matched_bi.add("__replaced_clause__")
+        if asks_curriculum_electives and line.startswith("[Tổng hợp các môn học tự chọn"):
+            bonus += 48.0
+            matched_bi.add("__curriculum_electives__")
 
         total_score = uni_score + bi_score + min(nums_count, 5) * 0.85 + bonus
         scored_lines.append((total_score, idx, line, matched_uni | matched_bi))
@@ -3724,7 +3872,11 @@ class RAGEvalAdapter:
                     bool(re.search(r"(?:bao\s+nhiêu|mấy|tổng\s+(?:cộng|số))[^?]{0,20}tín\s+chỉ", ql_norm))
                     and not any(k in ql_norm for k in ("môn ", "học phần", "tự chọn"))
                 )
-                asks_cur_courses = any(k in ql_norm for k in ("môn học", "môn gì", "những môn", "các học phần"))
+                asks_cur_electives = (
+                    any(k in ql_norm for k in ("tự chọn", "bổ trợ"))
+                    and "học phí" not in ql_norm
+                )
+                asks_cur_courses = any(k in ql_norm for k in ("môn học", "môn gì", "những môn", "các học phần", "môn tự chọn"))
                 asks_cur_outcomes = any(k in ql_norm for k in ("chuẩn đầu ra", "plo"))
                 asks_cur_jobs = any(k in ql_norm for k in ("việc làm", "nghề nghiệp", "vị trí nào"))
 
@@ -3766,6 +3918,14 @@ class RAGEvalAdapter:
                     if not cred_pool:
                         return [], None
                     pool = cred_pool
+                elif asks_cur_electives:
+                    content_pool = [
+                        i for i in pool
+                        if chunks[i].get("section_type") in ("", "curriculum_content")
+                        and not str(chunks[i].get("doc_id", "")).endswith("-tkb")
+                    ]
+                    if content_pool:
+                        pool = content_pool
                 elif asks_cur_courses:
                     verified_pool = [i for i in pool if chunks[i].get("retrieval_eligible", True)]
                     if verified_pool:
@@ -4140,6 +4300,164 @@ class RAGEvalAdapter:
         self._last_llm_error = "Câu trả lời LLM không vượt qua cổng đối chiếu số liệu (verify_llm_grounding) -> giữ bản trích xuất."
         return extractive_answer, False
 
+    def _maybe_compare_with_external(
+        self,
+        question: str,
+        hits: list[dict[str, Any]],
+        data_answer: str,
+        extractive_answer: str,
+        cfg: dict[str, Any] | None = None,
+        llm_fn: Callable[..., str] | None = None,
+    ) -> tuple[str, bool, str, dict[str, Any] | None, list[dict[str, Any]]]:
+        """Compare project-data answer against External KB + Gemini and select whichever is better."""
+        if llm_fn is not None or not hits:
+            return data_answer, False, "project_corpus", None, []
+
+        from .config import load_config
+        from .external_knowledge import search_external_kb
+        from .generate import compare_and_select_answer, has_llm_credentials
+
+        use_cfg = cfg if cfg is not None else load_config()
+        llm_cfg = (use_cfg or {}).get("llm") or {}
+        if not llm_cfg.get("open_world_fallback", True) or not llm_cfg.get("compare_with_external", True):
+            return data_answer, False, "project_corpus", None, []
+        if not has_llm_credentials(use_cfg):
+            return data_answer, False, "project_corpus", None, []
+
+        ql = _normalize_query_typos(question).lower()
+        force_cmp = bool(llm_cfg.get("force_compare_external"))
+
+        # Guardrail: strict numerical/temporal UET regulation facts are authoritative in verified project docs
+        is_strict_numerical_reg = (
+            any(
+                k in ql
+                for k in (
+                    "học phí", "mức thu", "định mức", "đóng bao nhiêu", "nộp bao nhiêu", "bao nhiêu tiền",
+                    "điểm chuẩn", "điểm trúng tuyển", "quyết định số", "từ ngày nào", "nghỉ tết",
+                    "gồm bao nhiêu tín chỉ", "tổng cộng bao nhiêu tín chỉ", "tổng số tín chỉ",
+                    "mức học bổng", "kkht", "svnckh",
+                )
+            )
+            or bool(re.search(r"\b(?:điều|tuần|tiết)\s+\d+\b", ql))
+        )
+        if is_strict_numerical_reg and not force_cmp:
+            return data_answer, False, "project_corpus", None, []
+
+        top_doc = str(hits[0].get("metadata", {}).get("doc_id", ""))
+        top_meta = self.retriever.doc_meta.get(top_doc, {})
+        top_topic = top_meta.get("topic") or str(hits[0].get("metadata", {}).get("topic_hint", ""))
+        is_partial_tkb = top_doc.endswith("-tkb") or top_meta.get("section_type") == "tkb_courses"
+        is_broad_enum_or_cur = top_topic == "curriculum" and any(
+            k in ql
+            for k in (
+                "tự chọn", "bổ trợ", "môn học", "môn gì", "những môn", "các học phần",
+                "bao gồm", "liệt kê", "việc làm", "nghề nghiệp", "định hướng", "chuyên ngành",
+            )
+        )
+        ext_hits = search_external_kb(question, top_k=3)
+        has_strong_ext_match = bool(ext_hits and ext_hits[0]["score"] >= 8.0)
+
+        if not (force_cmp or is_partial_tkb or is_broad_enum_or_cur or has_strong_ext_match):
+            return data_answer, False, "project_corpus", None, []
+
+        data_ctx = extractive_answer + "\n" + "\n".join(str(h.get("document", ""))[:800] for h in hits[:3])
+        try:
+            best_ans, winner_origin, reason = compare_and_select_answer(
+                question, data_answer, data_ctx, ext_hits, use_cfg or {}
+            )
+        except Exception as exc:
+            self._last_llm_error = str(exc)[:240]
+            return data_answer, False, "project_corpus", None, []
+
+        cmp_info = {
+            "evaluated": True,
+            "winner": winner_origin,
+            "reason": reason,
+        }
+        if winner_origin == "project_corpus":
+            return data_answer, True, "project_corpus", cmp_info, []
+
+        ext_sources = [
+            {
+                "doc_id": h["id"],
+                "dieu_so": h["title"],
+                "academic_year": "Tri thức mở rộng",
+                "topic": h["topic"],
+                "year_status": "external_kb",
+                "review_status": "supplementary_kb",
+                "source_path": "data/external_knowledge/uet_extended_kb.json",
+            }
+            for h in ext_hits
+        ]
+        if not ext_sources:
+            ext_sources = [{
+                "doc_id": "gemini-open-knowledge",
+                "dieu_so": "Kiến thức chuyên ngành Gemini AI",
+                "academic_year": "Ngoài vùng dữ liệu project",
+                "topic": top_topic or "open_world",
+                "year_status": "open_world",
+                "review_status": "llm_generated",
+                "source_path": "gemini://open-world",
+            }]
+        return best_ans, True, winner_origin, cmp_info, ext_sources
+
+    def _generate_beyond_corpus_answer(
+        self,
+        question: str,
+        extractive_fallback: str,
+        cfg: dict[str, Any] | None = None,
+    ) -> tuple[str, bool, str, list[dict[str, Any]]]:
+        """Fallback when project regulation corpus has no grounded match in chrono_rag_llm mode."""
+        from .config import load_config
+        from .external_knowledge import search_external_kb
+        from .generate import generate_beyond_corpus
+
+        use_cfg = cfg if cfg is not None else load_config()
+        llm_cfg = (use_cfg or {}).get("llm") or {}
+        if not llm_cfg.get("open_world_fallback", True):
+            return extractive_fallback, False, "extractive_abstention", []
+
+        ext_hits = search_external_kb(question, top_k=3)
+        ext_sources = [
+            {
+                "doc_id": h["id"],
+                "dieu_so": h["title"],
+                "academic_year": "Tri thức mở rộng",
+                "topic": h["topic"],
+                "year_status": "external_kb",
+                "review_status": "supplementary_kb",
+                "source_path": "data/external_knowledge/uet_extended_kb.json",
+            }
+            for h in ext_hits
+        ]
+        self._last_llm_error = ""
+        try:
+            ans = generate_beyond_corpus(question, ext_hits, use_cfg or {})
+            if ans and "Không tìm thấy thông tin phù hợp" not in ans:
+                origin = "external_kb_gemini" if ext_hits else "open_world_gemini"
+                if not ext_sources:
+                    ext_sources = [{
+                        "doc_id": "gemini-open-knowledge",
+                        "dieu_so": "Kiến thức tổng hợp Gemini AI",
+                        "academic_year": "Ngoài vùng dữ liệu project",
+                        "topic": "open_world",
+                        "year_status": "open_world",
+                        "review_status": "llm_generated",
+                        "source_path": "gemini://open-world",
+                    }]
+                return ans.strip(), True, origin, ext_sources
+        except Exception as exc:
+            self._last_llm_error = str(exc)[:240]
+            if ext_hits:
+                top = ext_hits[0]
+                offline_ans = (
+                    "[Ngoài dữ liệu văn bản quy chế trong project — Tri thức mở rộng]\n"
+                    f"[{top['title']}] {top['content']}"
+                )
+                return offline_ans, False, "external_kb_offline", ext_sources[:1]
+
+        return extractive_fallback, False, "extractive_abstention", []
+
     def run_benchmark(
         self,
         benchmark_items: Sequence[dict[str, Any]],
@@ -4192,6 +4510,8 @@ class RAGEvalAdapter:
                 if course_res is not None:
                     pred_text, cited_doc_ids, pred_as_of_year = course_res
                     course_llm_used = False
+                    course_origin = "project_corpus" if cited_doc_ids else "extractive_abstention"
+                    course_ext_sources: list[dict[str, Any]] = []
                     if mode == "chrono_rag_llm" and cited_doc_ids:
                         c_did = cited_doc_ids[0]
                         c_ay = self.retriever.doc_meta.get(c_did, {}).get("academic_year", "")
@@ -4203,6 +4523,10 @@ class RAGEvalAdapter:
                         }]
                         pred_text, course_llm_used = self._generate_llm_summary(
                             question, synth_hits, pred_text, cat, pred_as_of_year, cfg=cfg, llm_fn=llm_fn
+                        )
+                    elif mode == "chrono_rag_llm" and not cited_doc_ids:
+                        pred_text, course_llm_used, course_origin, course_ext_sources = (
+                            self._generate_beyond_corpus_answer(raw_question, pred_text, cfg=cfg)
                         )
                     pred_text, unreviewed_sources = self._append_governance_notices(question, pred_text, cited_doc_ids)
                     latency_ms = (time.perf_counter() - start_t) * 1000.0
@@ -4216,13 +4540,18 @@ class RAGEvalAdapter:
                         "cited_doc_ids": cited_doc_ids,
                         "unreviewed_sources": unreviewed_sources,
                         "llm_used": course_llm_used,
-                        "sources": [
-                            {
-                                "doc_id": did,
-                                "academic_year": self.retriever.doc_meta.get(did, {}).get("academic_year", ""),
-                            }
-                            for did in cited_doc_ids
-                        ],
+                        "answer_origin": course_origin,
+                        "sources": (
+                            [
+                                {
+                                    "doc_id": did,
+                                    "academic_year": self.retriever.doc_meta.get(did, {}).get("academic_year", ""),
+                                }
+                                for did in cited_doc_ids
+                            ]
+                            if cited_doc_ids
+                            else course_ext_sources
+                        ),
                         "latency_ms": round(latency_ms, 2),
                         "mode": mode,
                     })
@@ -4330,10 +4659,15 @@ class RAGEvalAdapter:
                         )
                         grounded_snip = old_snippet
                     else:
+                        snip_budget = (
+                            1500
+                            if any(k in question.lower() for k in ("tự chọn", "bổ trợ")) and "học phí" not in question.lower()
+                            else 620
+                        )
                         snippet = extract_relevant_snippet(
                             sem_lines,
                             q_toks,
-                            max_len=620,
+                            max_len=snip_budget,
                             idf_map=self.retriever.idf,
                             question_raw=question,
                             excluded_tokens=excl_toks,
@@ -4355,9 +4689,9 @@ class RAGEvalAdapter:
                             new_snip = extract_relevant_snippet(
                                 self.retriever.doc_lines[new_doc],
                                 q_toks,
-                                max_len=260,
+                                max_len=360,
                                 idf_map=self.retriever.idf,
-                                question_raw=question,
+                                question_raw=re.sub(r"\b202[1-5]-202[2-6]\b", "", question),
                                 excluded_tokens=excl_toks,
                             )
                             if new_snip:
@@ -4420,18 +4754,43 @@ class RAGEvalAdapter:
                             ):
                                 if linked and linked not in cited_doc_ids:
                                     cited_doc_ids.append(linked)
+                        comparison_info: dict[str, Any] | None = None
+                        extra_cmp_sources: list[dict[str, Any]] = []
+                        selected_origin = "project_corpus"
                         if mode == "chrono_rag_llm":
+                            extractive_base = pred_text
                             pred_text, llm_used = self._generate_llm_summary(
                                 question, hits, pred_text, cat, pred_as_of_year, cfg=cfg, llm_fn=llm_fn
                             )
+                            cmp_ans, cmp_used_llm, selected_origin, comparison_info, extra_cmp_sources = (
+                                self._maybe_compare_with_external(
+                                    raw_question, hits, pred_text, extractive_base, cfg=cfg, llm_fn=llm_fn
+                                )
+                            )
+                            pred_text = cmp_ans
+                            if cmp_used_llm:
+                                llm_used = True
                         pred_text, unreviewed_sources = self._append_governance_notices(question, pred_text, cited_doc_ids)
                     else:
                         unreviewed_sources = []
+                        comparison_info = None
+                        extra_cmp_sources = []
+                        selected_origin = "extractive_abstention"
                 else:
                     pred_text = "Không tìm thấy thông tin phù hợp trong các văn bản quy chế hiện có."
                     cited_doc_ids = []
                     pred_as_of_year = None
                     unreviewed_sources = []
+                    comparison_info = None
+                    extra_cmp_sources = []
+                    selected_origin = "extractive_abstention"
+
+            answer_origin = (selected_origin if mode != "naive_rag" else "project_corpus") if hits else "extractive_abstention"
+            beyond_sources: list[dict[str, Any]] = []
+            if mode == "chrono_rag_llm" and not hits:
+                pred_text, llm_used, answer_origin, beyond_sources = self._generate_beyond_corpus_answer(
+                    raw_question, pred_text, cfg=cfg
+                )
 
             latency_ms = (time.perf_counter() - start_t) * 1000.0
             primary_dieu = ""
@@ -4449,15 +4808,21 @@ class RAGEvalAdapter:
                 "cited_doc_ids": cited_doc_ids,
                 "unreviewed_sources": unreviewed_sources if mode != "naive_rag" else [],
                 "llm_used": llm_used,
+                "answer_origin": answer_origin,
+                **({"comparison": comparison_info} if mode != "naive_rag" and comparison_info else {}),
                 **({"llm_error": getattr(self, "_last_llm_error", "")} if mode == "chrono_rag_llm" and not llm_used and getattr(self, "_last_llm_error", "") else {}),
-                "sources": [
-                    {
-                        "doc_id": h["metadata"].get("doc_id"),
-                        "academic_year": h["metadata"].get("academic_year"),
-                        "dieu_so": primary_dieu if idx_h == 0 else (h["metadata"].get("dieu_so") or ""),
-                    }
-                    for idx_h, h in enumerate(hits)
-                ] if hits else [],
+                "sources": (
+                    [
+                        {
+                            "doc_id": h["metadata"].get("doc_id"),
+                            "academic_year": h["metadata"].get("academic_year"),
+                            "dieu_so": primary_dieu if idx_h == 0 else (h["metadata"].get("dieu_so") or ""),
+                        }
+                        for idx_h, h in enumerate(hits)
+                    ] + (extra_cmp_sources if mode != "naive_rag" else [])
+                    if hits
+                    else beyond_sources
+                ),
                 "latency_ms": round(latency_ms, 2),
                 "mode": mode,
             })

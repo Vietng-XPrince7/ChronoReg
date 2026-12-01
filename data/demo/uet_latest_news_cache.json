@@ -1,81 +1,82 @@
 {
-  "fetched_at": "2026-11-26T18:05:03+07:00",
+  "fetched_at": "2026-12-01T07:21:18+07:00",
+  "checked_at": "2026-12-01T07:21:18+07:00",
   "source": "live_scrape",
   "sources_checked": [
-    "https://uet.edu.vn/category/tin-tuc/tin-sinh-vien/",
-    "https://uet.edu.vn/category/dao-tao/"
+    "https://uet.edu.vn/wp-json/wp/v2/posts?per_page=15&_embed=wp:term"
   ],
   "count": 10,
+  "signature": "4ab7d774e413342b",
   "articles": [
     {
-      "title": "GIỚI THIỆU",
-      "date": "Mới cập nhật",
-      "url": "https://uet.edu.vn/gioi-thieu/",
-      "summary": "Thông báo thuộc chuyên mục Tin sinh viên từ cổng thông tin UET (https://uet.edu.vn/category/tin-tuc/tin-sinh-vien/).",
-      "category": "Tin sinh viên"
+      "title": "Tiếp sức tân sinh viên K71 vững vàng từ những học phần nền tảng tại Trường Đại học Công nghệ",
+      "date": "30/11/2026 08:00",
+      "url": "https://uet.edu.vn/tiep-suc-tan-sinh-vien-k71-vung-vang-tu-nhung-hoc-phan-nen-tang-tai-truong-dai-hoc-cong-nghe/",
+      "summary": "Bước vào môi trường đại học tại Hòa Lạc, tân sinh viên K71 không chỉ làm quen với không gian học tập mới mà còn phải thích nghi với phương pháp học tập và yêu cầu kiến thức ở bậc …",
+      "category": "Tin Tổng Hợp"
     },
     {
-      "title": "KHOA HỌC CÔNG NGHỆ",
-      "date": "Mới cập nhật",
-      "url": "https://uet.edu.vn/nghien-cuu-doi-moi/",
-      "summary": "Thông báo thuộc chuyên mục Tin sinh viên từ cổng thông tin UET (https://uet.edu.vn/category/tin-tuc/tin-sinh-vien/).",
-      "category": "Tin sinh viên"
+      "title": "Báo cáo tình hình việc làm của cựu sinh viên tốt nghiệp năm 2025",
+      "date": "27/11/2026 14:34",
+      "url": "https://uet.edu.vn/bao-cao-tinh-hinh-viec-lam-cua-cuu-sinh-vien-tot-nghiep-nam-2025/",
+      "summary": "Thực hiện công khai tình hình khảo sát việc làm của sinh viên theo yêu cầu của Đại học Quốc gia Hà Nội và Bộ Giáo dục và Đào tạo. Báo cáo khảo sát cung cấp, cập nhật thông tin …",
+      "category": "Thống kê, khảo sát việc làm"
     },
     {
-      "title": "TUYỂN SINH",
-      "date": "Mới cập nhật",
-      "url": "https://uet.edu.vn/tuyen-sinh/",
-      "summary": "Thông báo thuộc chuyên mục Tin sinh viên từ cổng thông tin UET (https://uet.edu.vn/category/tin-tuc/tin-sinh-vien/).",
-      "category": "Tin sinh viên"
+      "title": "Trả khen thưởng tập thể/cá nhân",
+      "date": "27/11/2026 14:10",
+      "url": "https://uet.edu.vn/tra-khen-thuong-tap-the-ca-nhan-2/",
+      "summary": "Ngày 26/10/2026, Nhà trường đã ban hành các Quyết định số 2708/QĐ-ĐHCN và 2709/QĐ-ĐHCN để khen thưởng/công nhận thành tích các tập thể/sinh viên có thành tích Xuất sắc trong năm học 2025-2026 (các Quyết định kèm theo 1, kèm …",
+      "category": "Thông báo người học"
     },
     {
-      "title": "CÔNG TÁC NGƯỜI HỌC",
-      "date": "Mới cập nhật",
-      "url": "https://uet.edu.vn/doi-song-sinh-vien/",
-      "summary": "Thông báo thuộc chuyên mục Tin sinh viên từ cổng thông tin UET (https://uet.edu.vn/category/tin-tuc/tin-sinh-vien/).",
-      "category": "Tin sinh viên"
+      "title": "Sinh viên Trường Đại học Công nghệ chinh phục NASA Space Apps Challenge 2026 bằng dự án tìm điểm hạ cánh trên Mặt Trăng",
+      "date": "26/11/2026 10:41",
+      "url": "https://uet.edu.vn/sinh-vien-truong-dai-hoc-cong-nghe-chinh-phuc-nasa-space-apps-challenge-2026-bang-du-an-tim-diem-ha-canh-tren-mat-trang/",
+      "summary": "Vượt qua hơn 200 đội thi tại NASA Space Apps Challenge Hà Nội 2026, nhóm sinh viên đến từ Viện Công nghệ Hàng không Vũ trụ, Trường Đại học Công nghệ – Đại học Quốc gia Hà Nội (VNU-UET) đã …",
+      "category": "Bản tin KHCN & HTPT"
     },
     {
-      "title": "Kế hoạch kết thúc khóa học của các lớp QH-2021 (K66) chương trình kỹ sư, các khóa cũ và TN trước hạn đợt xét tháng 01/2026",
-      "date": "Mới cập nhật",
-      "url": "https://uet.edu.vn/ke-hoach-ket-thuc-khoa-hoc-cua-cac-lop-qh-2021-k66-chuong-trinh-ky-su-cac-khoa-cu-va-tn-truoc-han-dot-xet-thang-01-2026/",
-      "summary": "Thực hiện kế hoạch học tập năm học 2025-2026, Nhà trường thông báo kế hoạch tổ chức các hoạt động kết thúc khóa học và chuẩn bị trao bằng cho sinh viên tốt nghiệp đợt tháng 01/2026 như sau: I. …",
-      "category": "Tin sinh viên"
+      "title": "Trao học bổng Posco, Hàn Quốc năm học 2026 – 2027",
+      "date": "25/11/2026 13:55",
+      "url": "https://uet.edu.vn/trao-hoc-bong-posco-han-quoc-nam-hoc-2026-2027/",
+      "summary": "Căn cứ Nghị định số 201/2025/NĐ-CP ngày 11 tháng 07 năm 2025 của Chính phủ về quy định chức năng, nhiệm vụ và quyền hạn của Đại học Quốc gia; Căn cứ Quyết định số 4618/QĐ-ĐHQGHN ngày 07 tháng 10 …",
+      "category": "Học phí, học bổng"
     },
     {
-      "title": "Tuyệt đối không phát tán, chia sẻ, bình luận các video, hình ảnh tiêu cực trên không gian mạng",
-      "date": "19/12/2025",
-      "url": "https://uet.edu.vn/tuyet-doi-khong-phat-tan-chia-se-binh-luan-cac-video-hinh-anh-tieu-cuc-tren-khong-gian-mang/",
-      "summary": "Thực hiện công văn số 8408/BGDĐT-HSSV ngày 19/12/2025 của Bộ Giáo dục và Đào tạo và công văn số 6529/ĐHQGHN-ĐT&CTSV ngày 29/12/2025 của Đại học Quốc gia Hà Nội về việc tăng cường công tác quán triệt, tuyên truyền cho …",
-      "category": "Tin sinh viên"
+      "title": "Quy định mức học bổng khuyến khích học tập cho sinh viên đại học hệ chính quy trong năm học 2026-2027",
+      "date": "25/11/2026 10:31",
+      "url": "https://uet.edu.vn/quy-dinh-muc-hoc-bong-khuyen-khich-hoc-tap-cho-sinh-vien-dai-hoc-he-chinh-quy-trong-nam-hoc-2026-2027/",
+      "summary": "Căn cứ Quyết định số 3568/QĐ-ĐHQGHN ngày 08 tháng 10 năm 2014 của Giám đốc Đại học Quốc gia Hà Nội, quy định về tổ chức và hoạt động của các đơn vị thành viên và đơn vị trực thuộc …",
+      "category": "Học phí, học bổng"
     },
     {
-      "title": "Thông báo số 5 về triển khai cho sinh viên tham gia BHYT năm 2026",
-      "date": "Mới cập nhật",
-      "url": "https://uet.edu.vn/thong-bao-so-5-ve-trien-khai-cho-sinh-vien-tham-gia-bhyt-nam-2026/",
-      "summary": "Nhà trường đã thực hiện xong việc gia hạn BHYT năm 2026 cho sinh viên nộp tiền tham gia BHYT tại trường. Gửi kèm thông báo này là danh sách sinh viên toàn trường (đính kèm), trong đó: – Danh …",
-      "category": "Tin sinh viên"
+      "title": "Danh sách các sinh viên dự kiến đạt học bổng KKHT trong học kì I năm học 2026-2027",
+      "date": "23/11/2026 16:46",
+      "url": "https://uet.edu.vn/danh-sach-cac-sinh-vien-du-kien-dat-hoc-bong-kkht-trong-hoc-ki-i-nam-hoc-2026-2027/",
+      "summary": "Sau thông báo ngày 29/10/2026: https://uet.edu.vn/kiem-tra-thong-tin-ca-nhan-phuc-vu-xet-hoc-bong-khuyen-khich-hoc-tap-trong-hki-2026-2027/ Căn cứ Quy định về việc xét, cấp học bổng khuyến khích học tập tại Trường Đại học Công nghệ: https://uet.edu.vn/...",
+      "category": "Học phí, học bổng"
     },
     {
-      "title": "Tham gia cuộc thi “Học sinh, sinh viên với ý tưởng khởi nghiệp”",
-      "date": "Mới cập nhật",
-      "url": "https://uet.edu.vn/tham-gia-cuoc-thi-hoc-sinh-sinh-vien-voi-y-tuong-khoi-nghiep/",
-      "summary": "Nhà trường nhận được công văn số 3344/QĐ-BGDĐT, ngày 05 tháng 12 năm 2025 của Bộ giáo dục và Đào tạo về việc tổ chức cuộc thi “Học sinh, sinh viên với ý tưởng khởi nghiệp”. Cuộc thi được tổ …",
-      "category": "Tin sinh viên"
+      "title": "Tặng học bổng BIDV cho sinh viên",
+      "date": "23/11/2026 14:42",
+      "url": "https://uet.edu.vn/tang-hoc-bong-bidv-cho-sinh-vien/",
+      "summary": "Căn cứ Quyết định số 3568/QĐ-ĐHQGHN ngày 08 tháng 10 năm 2014 của Giám đốc Đại học Quốc gia Hà Nội, quy định về tổ chức và hoạt động của các đơn vị thành viên và đơn vị trực thuộc …",
+      "category": "Học phí, học bổng"
     },
     {
-      "title": "Kết quả vòng 1 OLP Toán học Sinh viên Trường ĐHCN năm 2025",
-      "date": "Mới cập nhật",
-      "url": "https://uet.edu.vn/ket-qua-vong-1-olp-toan-hoc-sinh-vien-truong-dhcn-nam-2025/",
-      "summary": "Cuộc thi OLP Toán học cấp Trường Đại học Công nghệ năm 2025 đã thu hút được sự quan tâm, tham gia của đông đảo sinh viên trong Trường. Với gần 200 lượt sinh viên đăng ký dự thi ở …",
-      "category": "Tin sinh viên"
+      "title": "Miễn giảm học phí và kinh phí được hưởng theo chế độ, trong học kỳ I năm học 2026-2027",
+      "date": "23/11/2026 08:23",
+      "url": "https://uet.edu.vn/mien-giam-hoc-phi-va-kinh-phi-duoc-huong-theo-che-do-trong-hoc-ky-i-nam-hoc-2026-2027/",
+      "summary": "Căn cứ Quyết định số 3568/QĐ-ĐHQGHN ngày 08 tháng 10 năm 2014 của Giám đốc Đại học Quốc gia Hà Nội, quy định về tổ chức và hoạt động của các đơn vị thành viên và đơn vị trực thuộc …",
+      "category": "Chế độ chính sách"
     },
     {
-      "title": "Tham gia cuộc thi sinh viên với ý tưởng khởi nghiệp”",
-      "date": "Mới cập nhật",
-      "url": "https://uet.edu.vn/tham-gia-cuoc-thi-sinh-vien-voi-y-tuong-khoi-nghiep/",
-      "summary": "Nhà trường nhận được thông tin của Trung tâm hỗ trợ sinh viên về việc triển khai cuộc thi “Sinh viên với ý tưởng khởi nghiệp” với chủ đề “Sản phẩm sáng tạo vì cộng đồng và phát triển bền …",
-      "category": "Tin sinh viên"
+      "title": "Cấp kinh phí hỗ trợ chi phí học tập, học kỳ I năm học 2026-2027",
+      "date": "23/11/2026 08:21",
+      "url": "https://uet.edu.vn/cap-kinh-phi-ho-tro-chi-phi-hoc-tap-hoc-ky-i-nam-hoc-2026-2027/",
+      "summary": "Căn cứ Quyết định số 3568/QĐ-ĐHQGHN ngày 08 tháng 10 năm 2014 của Giám đốc Đại học Quốc gia Hà Nội, quy định về tổ chức và hoạt động của các đơn vị thành viên và đơn vị trực thuộc …",
+      "category": "Chế độ chính sách"
     }
   ]
 }

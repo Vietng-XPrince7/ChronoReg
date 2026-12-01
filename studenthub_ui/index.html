@@ -850,6 +850,25 @@
     }
     .news-title:hover { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 2px; }
     .news-summary { font-size: 12.5px; color: var(--ink-secondary); line-height: 1.55; margin: 0; flex: 1; }
+    .news-live-badge {
+      display: inline-flex; align-items: center; gap: 6px;
+      font-size: 11.5px; font-weight: 600; color: var(--status-ok);
+      background: var(--status-ok-bg, rgba(22, 163, 74, 0.08));
+      border: 1px solid rgba(22, 163, 74, 0.25);
+      border-radius: 999px; padding: 3px 10px; margin-top: 6px;
+    }
+    .news-live-dot {
+      width: 7px; height: 7px; border-radius: 50%; background: var(--status-ok);
+      box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.2);
+    }
+    .news-new-pill {
+      background: var(--status-ok); color: #fff; font-size: 10px; font-weight: 700;
+      padding: 1px 6px; border-radius: 999px; margin-left: 6px; vertical-align: middle;
+    }
+    .news-card-footer {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-top: 6px; padding-top: 8px; border-top: 1px dashed var(--border);
+    }
 
     /* Right Inspector (Continuous Unified Hairline Ledger — NO nested cards) */
     .right-panel {
@@ -1248,6 +1267,7 @@
               <div>
                 <h2>Tin tức và thông báo mới nhất trang 1 UET</h2>
                 <p id="newsSubtitle">Cào trang 1 từ mục Tin sinh viên và Đào tạo (tự động dùng cache cục bộ khi mất mạng)</p>
+                <div id="newsRealtimeBadge" class="news-live-badge"><span class="news-live-dot"></span><span id="newsRealtimeText">Đang kết nối luồng cập nhật realtime (45s)...</span></div>
               </div>
               <div class="panel-actions">
                 <button type="button" class="btn-outline" onclick="askAiAboutClass('Dựa trên thông báo mới nhất vừa cào trên trang chủ UET, có tin tức hay học bổng nào phù hợp để tôi nhắc các em trong lớp nộp hồ sơ không?')">
@@ -1379,6 +1399,7 @@
         document.getElementById(nid).classList.toggle('active', k === viewName);
         if (k === viewName) document.getElementById('topbarTitle').textContent = title;
       }
+      if (viewName === 'news') loadNews(true);
       refreshIcons();
     }
 
@@ -1588,9 +1609,32 @@
       }
     }
 
+    let activeRosterById = {};
+
     function askAiAboutClass(question, mssv = null) {
+      if (typeof advisorSending !== 'undefined' && advisorSending) return;
+      if (currentEngineMode !== 'auto') setEngineMode('auto');
+      if (typeof advisorContextToken !== 'undefined') advisorContextToken = null;
       document.getElementById('promptInput').value = question;
       handleSend(mssv);
+    }
+
+    function askAiForStudent(mssv) {
+      const sid = String(mssv || '').trim();
+      if (!sid) return;
+      const st = activeRosterById[sid] || {};
+      const fullName = st.full_name || st.ho_ten || sid;
+      const owed = Number(st.owed_credits ?? st.tin_chi_no ?? 0);
+      const q = owed > 0
+        ? `Tổng quan tình hình học tập, chuẩn bị buổi gặp, việc nên ưu tiên hỗ trợ và lộ trình học lại mỗi đợt tối đa 6 tín chỉ cho sinh viên ${fullName} (${sid}).`
+        : `Tổng quan tình hình học tập, chuẩn bị buổi gặp và việc nên ưu tiên hỗ trợ cho sinh viên ${fullName} (${sid}).`;
+      askAiAboutClass(q, sid);
+    }
+
+    function askAiAboutNewsItem(btn) {
+      const title = String(btn?.dataset?.title || '').trim();
+      if (!title) return;
+      askAiAboutClass(`Dựa trên thông báo mới nhất vừa cào trên trang chủ UET về "${title}", có tin tức hay học bổng nào phù hợp để tôi nhắc các em trong lớp nộp hồ sơ không?`);
     }
 
     function extractAdvisorInitials(name) {
@@ -1656,6 +1700,9 @@
       document.getElementById('rosterSubtitle').textContent =
         `Lớp ${classId}, Ngành ${major}, Cố vấn: ${advisor} — Cập nhật: ${roster.generated_at || '—'}`;
 
+      activeRosterById = Object.fromEntries(
+        (roster.students || []).map(st => [String(st.student_id || st.mssv || ''), st])
+      );
       const tbody = document.getElementById('rosterTableBody');
       tbody.innerHTML = (roster.students || []).map(st => {
         const ev = st.assessment || {};
@@ -1687,7 +1734,7 @@
             <td class="mono num" style="font-weight:600;color:${drlColor};">${escapeHtml(st.drl)}</td>
             <td class="mono num">${acc} / <span style="color:${owedColor};font-weight:600;">${owed}</span></td>
             <td><div class="status-tags">${notes.join('')}</div></td>
-            <td><button type="button" class="btn-outline" style="padding:4px 9px;font-size:11.5px;" onclick="askAiAboutClass('Kiểm tra tình trạng học tập và điều kiện xét học bổng, học vượt của sinh viên ${escapeHtml(st.full_name)} (${escapeHtml(st.student_id)})?', '${escapeHtml(st.student_id)}')">Hỏi AI</button></td>
+            <td><button type="button" class="btn-outline" style="padding:4px 9px;font-size:11.5px;" data-mssv="${escapeHtml(st.student_id)}" onclick="askAiForStudent(this.dataset.mssv)">Hỏi AI</button></td>
           </tr>
         `;
       }).join('');
@@ -1729,32 +1776,61 @@
       }
     }
 
+    let seenNewsUrls = new Set();
+    let newsInitialized = false;
+    let newsEventSource = null;
+    let newsPollTimer = null;
+
+    function formatClockTime(isoStr) {
+      if (!isoStr) return new Date().toLocaleTimeString('vi-VN');
+      const d = new Date(isoStr);
+      return Number.isNaN(d.getTime()) ? String(isoStr) : d.toLocaleTimeString('vi-VN');
+    }
+
+    function updateNewsRealtimeStatus(text) {
+      const el = document.getElementById('newsRealtimeText');
+      if (el) el.textContent = text;
+    }
+
     function renderNews(payload) {
       const arts = payload.articles || [];
       document.getElementById('navNewsCount').textContent = arts.length;
-      const srcLabel = payload.source === 'live_scrape' ? 'Cào trực tiếp (Live Trang 1 UET)' : 'Dữ liệu Cache Offline';
+      const srcLabel = payload.source === 'live_scrape' ? 'Cào trực tiếp (Live UET)' : 'Dữ liệu Cache Offline';
+      const checkedClock = formatClockTime(payload.checked_at || payload.fetched_at);
       document.getElementById('newsSubtitle').textContent =
-        `Nguồn: ${srcLabel}, Thời điểm: ${payload.fetched_at || '—'}, Tổng ${arts.length} bài viết`;
+        `Nguồn: ${srcLabel}, Cập nhật dữ liệu: ${payload.fetched_at || '—'}, Tổng ${arts.length} bài viết`;
+      updateNewsRealtimeStatus(`Realtime Auto-Crawl (45s) • Quét lần cuối lúc ${checkedClock}`);
       const grid = document.getElementById('newsGrid');
       if (!arts.length) {
         grid.innerHTML = '<div class="news-card"><p class="news-summary">Chưa có tin tức nào.</p></div>';
         return;
       }
-      grid.innerHTML = arts.map(a => `
+      grid.innerHTML = arts.map(a => {
+        const urlStr = String(a.url || '');
+        const isNew = newsInitialized && urlStr && !seenNewsUrls.has(urlStr);
+        if (urlStr) seenNewsUrls.add(urlStr);
+        return `
         <article class="news-card">
           <div class="news-meta">
-            <span class="news-cat">${escapeHtml(a.category || 'UET')}</span>
+            <span class="news-cat">${escapeHtml(a.category || 'UET')}${isNew ? '<span class="news-new-pill">MỚI</span>' : ''}</span>
             <span class="mono">${escapeHtml(a.date || '')}</span>
           </div>
-          <a class="news-title" href="${escapeHtml(a.url || '#')}" target="_blank" rel="noopener noreferrer">${escapeHtml(a.title || '')}</a>
+          <a class="news-title" href="${escapeHtml(urlStr || '#')}" target="_blank" rel="noopener noreferrer">${escapeHtml(a.title || '')}</a>
           <p class="news-summary">${escapeHtml(a.summary || '')}</p>
+          <div class="news-card-footer">
+            <span style="font-size:11px;color:var(--ink-muted);">Cổng thông tin ĐHCN - ĐHQGHN</span>
+            <button type="button" class="btn-outline" style="padding:3px 9px;font-size:11.5px;" data-title="${escapeHtml(a.title || '')}" onclick="askAiAboutNewsItem(this)">Hỏi AI</button>
+          </div>
         </article>
-      `).join('');
+      `;
+      }).join('');
+      newsInitialized = true;
     }
 
-    async function loadNews() {
+    async function loadNews(realtime = false) {
       try {
-        const res = await fetch('/api/latest-news');
+        const url = realtime ? '/api/latest-news?realtime=1&max_age=45' : '/api/latest-news?realtime=1&max_age=30';
+        const res = await fetch(url, { cache: 'no-store' });
         if (res.ok) renderNews(await res.json());
       } catch (_) {}
     }
@@ -1762,12 +1838,38 @@
     async function scrapeLatestNews() {
       const btn = document.getElementById('btnScrapeLatest');
       btn.disabled = true;
+      updateNewsRealtimeStatus('Đang cào dữ liệu trực tiếp từ cổng thông tin UET...');
       try {
-        const res = await fetch('/api/scrape-latest', { method: 'POST' });
+        const res = await fetch('/api/scrape-latest', { method: 'POST', cache: 'no-store' });
         if (res.ok) renderNews(await res.json());
       } finally {
         btn.disabled = false;
       }
+    }
+
+    function startRealtimeNewsSync() {
+      if (typeof EventSource !== 'undefined' && !newsEventSource) {
+        try {
+          newsEventSource = new EventSource('/api/latest-news/stream?interval_seconds=45');
+          newsEventSource.addEventListener('news', ev => {
+            try { renderNews(JSON.parse(ev.data)); } catch (_) {}
+          });
+          newsEventSource.onerror = () => {
+            try { newsEventSource.close(); } catch (_) {}
+            newsEventSource = null;
+          };
+        } catch (_) {
+          newsEventSource = null;
+        }
+      }
+      if (!newsPollTimer) {
+        newsPollTimer = setInterval(() => {
+          if (!document.hidden) loadNews(true);
+        }, 45000);
+      }
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) loadNews(true);
+      });
     }
 
     async function loadSampleQuestions() {
@@ -1852,7 +1954,8 @@
     setEngineMode('auto');
     checkEngineStatus();
     loadRoster();
-    loadNews();
+    loadNews(true);
+    startRealtimeNewsSync();
     loadSampleQuestions();
     refreshIcons();
   </script>

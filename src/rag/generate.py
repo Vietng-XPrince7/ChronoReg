@@ -187,60 +187,39 @@ def _anthropic_chat(system: str, user: str, llm: dict) -> str:
     return "".join(b.text for b in msg.content if b.type == "text").strip()
 
 
-def _gemini_chat(system: str, user: str, llm: dict) -> str:
-    """Call Google Gemini API via google-genai SDK if installed, else official v1beta REST endpoint."""
-    api_key = resolve_gemini_api_key(llm)
-    if not api_key:
-        raise RuntimeError(
-            "Chưa cấu hình GEMINI_API_KEY. Hãy tạo file .env ở thư mục gốc (xem .env.example) "
-            "hoặc đặt biến môi trường: $env:GEMINI_API_KEY='...'"
-        )
-    model_name = (os.environ.get("GEMINI_MODEL", "").strip() or str(llm.get("model") or "gemini-2.5-flash")).strip()
-    if model_name.startswith("models/"):
-        model_name = model_name.removeprefix("models/")
-    max_tokens = int(llm.get("max_new_tokens", 600))
-    temperature = float(llm.get("temperature", 0.1))
-    timeout_s = float(llm.get("timeout_seconds", 30.0))
+_FALLBACK_GEMINI_MODELS = (
+    "gemini-3-flash-preview",
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
+    "gemini-3.8-flash",
+)
 
+
+def _build_gemini_gen_config(model_name: str, temperature: float, max_tokens: int, llm: dict) -> dict:
     is_pro_thinking = "2.5-pro" in model_name or ("pro" in model_name and "1.5" not in model_name)
     effective_max_tokens = max(max_tokens, 2048) if is_pro_thinking else max_tokens
-
-    # 1. Prefer official google-genai SDK if installed in the environment
-    try:
-        from google import genai  # type: ignore[import-not-found]
-        from google.genai import types  # type: ignore[import-not-found]
-
-        client = genai.Client(api_key=api_key)
-        cfg_kwargs: dict = {
-            "system_instruction": system,
-            "temperature": temperature,
-            "max_output_tokens": effective_max_tokens,
-        }
-        if hasattr(types, "ThinkingConfig"):
-            if model_name.startswith("gemini-2.5-flash"):
-                cfg_kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=int(llm.get("thinking_budget", 0)))
-            elif is_pro_thinking:
-                cfg_kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=int(llm.get("thinking_budget", 512)))
-        resp = client.models.generate_content(
-            model=model_name,
-            contents=user,
-            config=types.GenerateContentConfig(**cfg_kwargs),
-        )
-        return (resp.text or "").strip()
-    except ImportError:
-        pass
-
-    # 2. Zero-dependency fallback: official Gemini v1beta REST API over HTTPS
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
     gen_cfg: dict = {
         "temperature": temperature,
         "maxOutputTokens": effective_max_tokens,
     }
-    if model_name.startswith("gemini-2.5-flash"):
+    # Flash-lite 3.x and Gemma models do not accept thinkingConfig; standard Flash 2.5/3.x and Pro do
+    if "flash-lite" in model_name or "gemma" in model_name:
+        return gen_cfg
+    if model_name.startswith("gemini-2.5-flash") or model_name in ("gemini-3-flash-preview", "gemini-3.8-flash"):
         gen_cfg["thinkingConfig"] = {"thinkingBudget": int(llm.get("thinking_budget", 0))}
     elif is_pro_thinking:
         gen_cfg["thinkingConfig"] = {"thinkingBudget": int(llm.get("thinking_budget", 512))}
+    return gen_cfg
 
+
+def _gemini_rest_single(
+    url: str,
+    api_key: str,
+    system: str,
+    user: str,
+    gen_cfg: dict,
+    timeout_s: float,
+) -> str:
     payload = {
         "systemInstruction": {"parts": [{"text": system}]},
         "contents": [{"role": "user", "parts": [{"text": user}]}],
@@ -255,21 +234,96 @@ def _gemini_chat(system: str, user: str, llm: dict) -> str:
         },
         method="POST",
     )
-    try:
-        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        err_body = exc.read().decode("utf-8", errors="ignore")[:300]
-        raise RuntimeError(f"Gemini API HTTP {exc.code}: {err_body}") from exc
-    except urllib.error.URLError as exc:
-        raise RuntimeError(f"Không kết nối được Gemini API: {exc.reason}") from exc
-
+    with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
     candidates = data.get("candidates") or []
     if not candidates:
         raise RuntimeError(f"Gemini API không trả về ứng viên nào: {data}")
     parts = (candidates[0].get("content") or {}).get("parts") or []
     text_parts = [str(p.get("text", "")) for p in parts if not p.get("thought") and p.get("text")]
     return "".join(text_parts).strip()
+
+
+def _gemini_chat(system: str, user: str, llm: dict) -> str:
+    """Call Google Gemini API (supports both AIza... and AQ.... keys + automatic model fallback on 404/429/503)."""
+    api_key = resolve_gemini_api_key(llm)
+    if not api_key:
+        raise RuntimeError(
+            "Chưa cấu hình GEMINI_API_KEY. Hãy tạo file .env ở thư mục gốc (xem .env.example) "
+            "hoặc đặt biến môi trường: $env:GEMINI_API_KEY='...'"
+        )
+    cfg_model = str(llm.get("model") or "").strip()
+    env_model = os.environ.get("GEMINI_MODEL", "").strip()
+    if llm.get("model_explicit") and cfg_model:
+        primary_model = cfg_model
+    elif env_model:
+        primary_model = env_model
+    else:
+        primary_model = cfg_model or "gemini-3-flash-preview"
+    if primary_model.startswith("models/"):
+        primary_model = primary_model.removeprefix("models/")
+    max_tokens = int(llm.get("max_new_tokens", 800))
+    temperature = float(llm.get("temperature", 0.1))
+    timeout_s = float(llm.get("timeout_seconds", 25.0))
+    is_vertex_express = bool(llm.get("vertexai")) or os.environ.get("GEMINI_VERTEXAI", "").strip() == "1"
+
+    candidate_models: list[str] = [primary_model]
+    if llm.get("enable_model_fallback", True):
+        for fb_model in _FALLBACK_GEMINI_MODELS:
+            if fb_model not in candidate_models:
+                candidate_models.append(fb_model)
+
+    last_err: Exception | None = None
+    for idx, model_name in enumerate(candidate_models):
+        gen_cfg = _build_gemini_gen_config(model_name, temperature, max_tokens, llm)
+        if is_vertex_express:
+            url = f"https://aiplatform.googleapis.com/v1/publishers/google/models/{model_name}:generateContent"
+        else:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
+        try:
+            # Prefer google-genai SDK on first attempt if installed and not forced REST
+            if idx == 0:
+                try:
+                    from google import genai  # type: ignore[import-not-found]
+                    from google.genai import types  # type: ignore[import-not-found]
+
+                    client = (
+                        genai.Client(vertexai=True, api_key=api_key)
+                        if is_vertex_express
+                        else genai.Client(api_key=api_key)
+                    )
+                    cfg_kwargs: dict = {
+                        "system_instruction": system,
+                        "temperature": temperature,
+                        "max_output_tokens": gen_cfg["maxOutputTokens"],
+                    }
+                    if "thinkingConfig" in gen_cfg and hasattr(types, "ThinkingConfig"):
+                        cfg_kwargs["thinking_config"] = types.ThinkingConfig(
+                            thinking_budget=gen_cfg["thinkingConfig"]["thinkingBudget"]
+                        )
+                    resp = client.models.generate_content(
+                        model=model_name,
+                        contents=user,
+                        config=types.GenerateContentConfig(**cfg_kwargs),
+                    )
+                    return (resp.text or "").strip()
+                except ImportError:
+                    pass
+            return _gemini_rest_single(url, api_key, system, user, gen_cfg, timeout_s)
+        except urllib.error.HTTPError as exc:
+            err_body = exc.read().decode("utf-8", errors="ignore")[:300]
+            last_err = RuntimeError(f"Gemini API HTTP {exc.code} ({model_name}): {err_body}")
+            # 401/403 means invalid key or disabled project -> fail fast; 404/429/500/503 -> try fallback model
+            if exc.code in (401, 403):
+                raise last_err from exc
+            continue
+        except (urllib.error.URLError, TimeoutError) as exc:
+            reason = getattr(exc, "reason", str(exc))
+            last_err = RuntimeError(f"Không kết nối được Gemini API ({model_name}): {reason}")
+            continue
+
+    assert last_err is not None
+    raise last_err
 
 
 def _chat(provider: str, system: str, user: str, llm: dict) -> str:
@@ -289,5 +343,154 @@ def generate(question: str, hits: list[dict], plan: VersionPlan, cfg: dict) -> s
     if provider == "none":
         # không LLM: trả thẳng các đoạn tìm được để kiểm tra truy xuất/phiên bản
         return "\n\n".join(f"[{_header(h['metadata'])}]\n{h['document'][:600]}" for h in hits[:2])
-    user = build_user(question, hits, plan, llm.get("max_hits", 4), llm.get("max_context_chars", 1200))
+    user = build_user(question, hits, plan, llm.get("max_hits", 4), llm.get("max_context_chars", 2000))
     return _chat(provider, SYSTEM, user, llm)
+
+
+SYSTEM_BEYOND_CORPUS = (
+    "Bạn là trợ lý tư vấn học tập & tri thức mở rộng thông minh của hệ thống ChronoReg (UET - ĐHQGHN). "
+    "Câu hỏi hiện tại của người dùng KHÔNG nằm trong kho 158 văn bản quy chế chính thức của project.\n"
+    "Quy tắc bắt buộc:\n"
+    "1. Dòng đầu tiên luôn mở đầu ngắn gọn bằng nhãn minh bạch: "
+    "\"[Ngoài dữ liệu văn bản quy chế trong project — Tri thức mở rộng & Gemini AI]\"\n"
+    "2. Nếu phần TRI THỨC MỞ RỘNG THAM KHẢO có thông tin liên quan, hãy kết hợp thông tin đó với kiến thức chuẩn xác của bạn "
+    "để viết câu trả lời tự nhiên, mạch lạc, hữu ích bằng tiếng Việt.\n"
+    "3. Nếu câu hỏi thuộc chủ đề hoàn toàn ngoài phạm vi UET (kiến thức chung, lập trình, định hướng nghề nghiệp, trường khác, đời sống...), "
+    "hãy tự sinh câu trả lời hợp lý, chính xác, trực diện và dễ hiểu cho người hỏi.\n"
+    "4. Tuyệt đối KHÔNG tự bịa số hiệu Quyết định nội bộ UET (như QĐ xxxx/QĐ-ĐHCN) khi không có văn bản gốc; "
+    "với các mức phí/điểm chuẩn thay đổi theo từng năm không nằm trong dữ liệu xác thực, hãy nêu nguyên tắc hoặc khoảng tham khảo hợp lý và khuyên tra cứu cổng thông tin chính thức."
+)
+
+
+def generate_beyond_corpus(
+    question: str,
+    external_hits: list[dict],
+    cfg: dict,
+) -> str:
+    """Generate a helpful Vietnamese answer via Gemini/LLM when primary project data has no match."""
+    llm = cfg.get("llm", {})
+    provider = str(llm.get("provider", "gemini")).lower().strip()
+    if provider == "none":
+        if external_hits:
+            top = external_hits[0]
+            return (
+                "[Ngoài dữ liệu văn bản quy chế trong project — Tri thức mở rộng]\n"
+                f"[{top['title']}] {top['content']}"
+            )
+        return "Không tìm thấy thông tin phù hợp trong các văn bản quy chế hiện có."
+
+    if external_hits:
+        kb_blocks = "\n\n".join(
+            f"[{i + 1}] ({h['id']} - {h['title']})\n{h['content']}"
+            for i, h in enumerate(external_hits[:3])
+        )
+        user_prompt = (
+            "=== GHI CHÚ HỆ THỐNG ===\n"
+            "Kho văn bản quy chế chính thức của project không có điều khoản trực tiếp cho câu hỏi này, "
+            "nhưng Bộ tri thức mở rộng có các mục tham khảo sau:\n\n"
+            f"=== TRI THỨC MỞ RỘNG THAM KHẢO ===\n{kb_blocks}\n\n"
+            f"=== CÂU HỎI ===\n{question}\n\n"
+            "=== TRẢ LỜI ==="
+        )
+    else:
+        user_prompt = (
+            "=== GHI CHÚ HỆ THỐNG ===\n"
+            "Câu hỏi này nằm ngoài kho văn bản quy chế nội bộ và bộ tri thức cố định của project. "
+            "Hãy sử dụng kiến thức tổng hợp của bạn để trả lời hợp lý, chính xác, hữu ích bằng tiếng Việt.\n\n"
+            f"=== CÂU HỎI ===\n{question}\n\n"
+            "=== TRẢ LỜI ==="
+        )
+    ans = _chat(provider, SYSTEM_BEYOND_CORPUS, user_prompt, llm).strip()
+    if ans and "Ngoài dữ liệu" not in ans[:120]:
+        ans = f"[Ngoài dữ liệu văn bản quy chế trong project — Tri thức mở rộng & Gemini AI]\n{ans}"
+    return ans
+
+
+SYSTEM_COMPARE_ARBITER = (
+    "Bạn là bộ thẩm định & chọn lọc câu trả lời thông minh của hệ thống ChronoReg (UET - ĐHQGHN).\n"
+    "Nhiệm vụ của bạn:\n"
+    "1. Đọc kỹ CÂU HỎI của người dùng.\n"
+    "2. Xem xét **PHƯƠNG ÁN A (Từ dữ liệu nội bộ trong project)**.\n"
+    "3. Dựa trên **TRI THỨC MỞ RỘNG THAM KHẢO** và kiến thức chuyên môn chuẩn xác của bạn, dựng **PHƯƠNG ÁN B (Tri thức ngoài / Kết hợp mở rộng)**.\n"
+    "4. So sánh công tâm hai phương án theo 3 tiêu chí: (a) Độ đầy đủ (có bị sót nhiều môn học, nhóm tự chọn, giai đoạn khóa học hay bước thực hiện không?), "
+    "(b) Độ chính xác thực tế tại UET (giữ nguyên mọi mã học phần, số tín chỉ có thật trong dữ liệu nội bộ; tuyệt đối không bịa số hiệu Quyết định), "
+    "(c) Độ rõ ràng, có cấu trúc dễ theo dõi.\n"
+    "5. Chọn cái TỐT HƠN (DATA nếu Phương án A đã đầy đủ và chính xác hơn; EXTERNAL nếu dữ liệu nội bộ quá sơ sài/lạc đề và tri thức ngoài tốt hơn hẳn; "
+    "HYBRID nếu kết hợp dữ liệu gốc trong project với tri thức mở rộng cho câu trả lời đầy đủ, vượt trội nhất).\n\n"
+    "ĐỊNH DẠNG ĐẦU RA BẮT BUỘC (giữ đúng 3 dòng mở đầu rồi mới đến nội dung câu trả lời):\n"
+    "WINNER: <DATA hoặc EXTERNAL hoặc HYBRID>\n"
+    "REASON: <1 câu ngắn gọn giải thích vì sao phương án này tốt hơn>\n"
+    "---\n"
+    "<Nội dung câu trả lời tốt nhất bằng tiếng Việt. Nếu WINNER là EXTERNAL hoặc HYBRID, dòng đầu tiên của câu trả lời ghi rõ nhãn: "
+    "\"[Đã đối chiếu Data nội bộ & Tri thức mở rộng Gemini — Chọn phương án đầy đủ hơn]\">"
+)
+
+
+def compare_and_select_answer(
+    question: str,
+    data_answer: str,
+    data_context: str,
+    external_hits: list[dict],
+    cfg: dict,
+) -> tuple[str, str, str]:
+    """Compare in-project data answer against external KB + Gemini knowledge and return (best_answer, winner, reason).
+
+    `winner` is one of: `"project_corpus"`, `"external_preferred"`, `"hybrid_data_and_external"`.
+    """
+    llm = dict(cfg.get("llm") or {})
+    provider = str(llm.get("provider", "gemini")).lower().strip()
+    if provider == "none":
+        return data_answer, "project_corpus", "provider=none"
+
+    llm["max_new_tokens"] = max(int(llm.get("max_new_tokens", 1024)), 1536)
+    ext_block = (
+        "\n\n".join(
+            f"[{i + 1}] ({h['id']} - {h['title']})\n{h['content']}"
+            for i, h in enumerate(external_hits[:3])
+        )
+        if external_hits
+        else "(Không có mục cố định trong uet_extended_kb.json — hãy đối chiếu với kiến thức chuyên ngành đại học của bạn)"
+    )
+
+    user_prompt = (
+        f"=== CÂU HỎI ===\n{question}\n\n"
+        f"=== PHƯƠNG ÁN A (TỪ DATA TRONG PROJECT) ===\n{data_answer}\n\n"
+        f"=== NGỮ CẢNH GỐC TRONG DATA (THAM CHIẾU) ===\n{data_context[:2600]}\n\n"
+        f"=== TRI THỨC MỞ RỘNG NGOÀI DATA ===\n{ext_block}\n\n"
+        "=== KẾT QUẢ SO SÁNH & CÂU TRẢ LỜI TỐT NHẤT ==="
+    )
+    raw = _chat(provider, SYSTEM_COMPARE_ARBITER, user_prompt, llm).strip()
+    if not raw:
+        return data_answer, "project_corpus", "empty_arbiter_output"
+
+    winner_code = "HYBRID"
+    reason = "Đã so sánh câu trả lời trong data và tri thức mở rộng để chọn bản đầy đủ hơn."
+    body = raw
+
+    if "---" in raw:
+        hdr_part, body_part = raw.split("---", 1)
+        if body_part.strip():
+            body = body_part.strip()
+            for ln in hdr_part.splitlines():
+                ln_s = ln.strip()
+                if ln_s.upper().startswith("WINNER:"):
+                    w_val = ln_s.split(":", 1)[1].strip().upper()
+                    if "DATA" in w_val:
+                        winner_code = "DATA"
+                    elif "EXTERNAL" in w_val:
+                        winner_code = "EXTERNAL"
+                    else:
+                        winner_code = "HYBRID"
+                elif ln_s.upper().startswith("REASON:"):
+                    r_val = ln_s.split(":", 1)[1].strip()
+                    if r_val:
+                        reason = r_val
+
+    if winner_code == "DATA":
+        return (body or data_answer), "project_corpus", reason
+
+    tag = "[Đã đối chiếu Data nội bộ & Tri thức mở rộng Gemini — Chọn phương án đầy đủ hơn]"
+    if tag not in body[:140] and "Ngoài dữ liệu" not in body[:140]:
+        body = f"{tag}\n\n{body}"
+    mapped_winner = "external_preferred" if winner_code == "EXTERNAL" else "hybrid_data_and_external"
+    return body, mapped_winner, reason
