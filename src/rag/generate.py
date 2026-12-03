@@ -24,7 +24,7 @@ _DOTENV_LOADED = False
 def load_dotenv_if_present(dotenv_path: Path | None = None) -> None:
     """Load key=value pairs from repo .env into os.environ (handles UTF-8 BOM from PowerShell Set-Content)."""
     global _DOTENV_LOADED
-    if _DOTENV_LOADED and dotenv_path is None:
+    if dotenv_path is None and (_DOTENV_LOADED or "PYTEST_CURRENT_TEST" in os.environ):
         return
     env_file = dotenv_path or (_REPO_ROOT / ".env")
     if env_file.is_file():
@@ -63,8 +63,26 @@ def _is_usable_api_key(val: str, *, min_len: int = 12) -> bool:
     return s.isascii() and not any(ch.isspace() for ch in s)
 
 
+def resolve_deepseek_api_key(llm: dict | None = None) -> str:
+    """Resolve DeepSeek / OpenAI-compatible sk-... API key from config or environment/.env."""
+    load_dotenv_if_present()
+    cfg_llm = llm or {}
+    if cfg_llm.get("api_key"):
+        explicit = str(cfg_llm["api_key"]).strip()
+        if _is_usable_api_key(explicit, min_len=8) and explicit.startswith("sk-") and not explicit.startswith("sk-ant-"):
+            return explicit
+    env_name = str(cfg_llm.get("api_key_env") or "").strip()
+    for candidate in (env_name, "DEEPSEEK_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY"):
+        if not candidate:
+            continue
+        val = os.environ.get(candidate, "").strip()
+        if _is_usable_api_key(val) and val.startswith("sk-") and not val.startswith("sk-ant-"):
+            return val
+    return ""
+
+
 def resolve_gemini_api_key(llm: dict | None = None) -> str:
-    """Resolve Gemini API key from explicit config or environment/.env, ignoring template placeholders."""
+    """Resolve Gemini (or compatible sk-... DeepSeek) API key from explicit config or environment/.env."""
     load_dotenv_if_present()
     cfg_llm = llm or {}
     if cfg_llm.get("api_key") and _is_usable_api_key(str(cfg_llm["api_key"]), min_len=4):
@@ -82,6 +100,8 @@ def has_llm_credentials(cfg: dict | None = None) -> bool:
     load_dotenv_if_present()
     llm = (cfg or {}).get("llm") or {}
     provider = str(llm.get("provider", "gemini")).lower()
+    if provider in ("deepseek", "openai"):
+        return bool(resolve_deepseek_api_key(llm))
     if provider in ("gemini", "google"):
         return bool(resolve_gemini_api_key(llm))
     if provider == "anthropic":
@@ -244,19 +264,94 @@ def _gemini_rest_single(
     return "".join(text_parts).strip()
 
 
+def _deepseek_chat(
+    system: str,
+    user: str,
+    llm: dict,
+    *,
+    api_key_override: str | None = None,
+) -> str:
+    """Call DeepSeek OpenAI-compatible Chat Completions API (https://api.deepseek.com/chat/completions)."""
+    api_key = (api_key_override or resolve_deepseek_api_key(llm)).strip()
+    if not api_key:
+        raise RuntimeError(
+            "Chưa cấu hình DEEPSEEK_API_KEY (hoặc GEMINI_API_KEY=sk-...). "
+            "Hãy đặt khóa trong file .env ở thư mục gốc."
+        )
+    cfg_model = str(llm.get("model") or "").strip()
+    env_ds_model = os.environ.get("DEEPSEEK_MODEL", "").strip()
+    env_gem_model = os.environ.get("GEMINI_MODEL", "").strip()
+    if llm.get("model_explicit") and cfg_model and not cfg_model.lower().startswith("gemini"):
+        model_name = cfg_model
+    elif env_ds_model:
+        model_name = env_ds_model
+    elif env_gem_model and not env_gem_model.lower().startswith("gemini"):
+        model_name = env_gem_model
+    elif cfg_model and not cfg_model.lower().startswith("gemini"):
+        model_name = cfg_model
+    else:
+        model_name = "deepseek-chat"
+
+    base_url = str(
+        llm.get("base_url")
+        or os.environ.get("DEEPSEEK_BASE_URL")
+        or "https://api.deepseek.com"
+    ).rstrip("/")
+    url = base_url if base_url.endswith("/chat/completions") else f"{base_url}/chat/completions"
+    max_tokens = int(llm.get("max_new_tokens", 800))
+    temperature = float(llm.get("temperature", 0.1))
+    timeout_s = float(llm.get("timeout_seconds", 35.0))
+
+    payload = {
+        "model": model_name,
+        "messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user},
+        ],
+        "temperature": temperature,
+        "max_tokens": max_tokens,
+    }
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json; charset=utf-8",
+            "Authorization": f"Bearer {api_key}",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        err_body = exc.read().decode("utf-8", errors="ignore")[:300]
+        raise RuntimeError(f"DeepSeek API HTTP {exc.code} ({model_name}): {err_body}") from exc
+    except (urllib.error.URLError, TimeoutError) as exc:
+        reason = getattr(exc, "reason", str(exc))
+        raise RuntimeError(f"Không kết nối được DeepSeek API ({model_name}): {reason}") from exc
+
+    choices = data.get("choices") or []
+    if not choices:
+        raise RuntimeError(f"DeepSeek API không trả về ứng viên nào: {data}")
+    content = ((choices[0].get("message") or {}).get("content") or "").strip()
+    return content
+
+
 def _gemini_chat(system: str, user: str, llm: dict) -> str:
-    """Call Google Gemini API (supports both AIza... and AQ.... keys + automatic model fallback on 404/429/503)."""
+    """Call Google Gemini API (or transparently route sk-... keys to DeepSeek API)."""
     api_key = resolve_gemini_api_key(llm)
     if not api_key:
         raise RuntimeError(
-            "Chưa cấu hình GEMINI_API_KEY. Hãy tạo file .env ở thư mục gốc (xem .env.example) "
+            "Chưa cấu hình GEMINI_API_KEY / DEEPSEEK_API_KEY. Hãy tạo file .env ở thư mục gốc (xem .env.example) "
             "hoặc đặt biến môi trường: $env:GEMINI_API_KEY='...'"
         )
+    if api_key.startswith("sk-") and not api_key.startswith("sk-ant-"):
+        return _deepseek_chat(system, user, llm, api_key_override=api_key)
     cfg_model = str(llm.get("model") or "").strip()
     env_model = os.environ.get("GEMINI_MODEL", "").strip()
     if llm.get("model_explicit") and cfg_model:
         primary_model = cfg_model
-    elif env_model:
+    elif env_model and not env_model.lower().startswith("deepseek"):
         primary_model = env_model
     else:
         primary_model = cfg_model or "gemini-3-flash-preview"
@@ -328,13 +423,15 @@ def _gemini_chat(system: str, user: str, llm: dict) -> str:
 
 def _chat(provider: str, system: str, user: str, llm: dict) -> str:
     prov = provider.lower().strip()
+    if prov in ("deepseek", "openai"):
+        return _deepseek_chat(system, user, llm)
     if prov in ("gemini", "google"):
         return _gemini_chat(system, user, llm)
     if prov == "local":
         return _local_chat(system, user, llm)
     if prov == "anthropic":
         return _anthropic_chat(system, user, llm)
-    raise ValueError(f"llm.provider không hợp lệ: {provider!r} (none | gemini | local | anthropic)")
+    raise ValueError(f"llm.provider không hợp lệ: {provider!r} (none | gemini | deepseek | local | anthropic)")
 
 
 def generate(question: str, hits: list[dict], plan: VersionPlan, cfg: dict) -> str:
