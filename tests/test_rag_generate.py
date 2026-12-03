@@ -305,3 +305,43 @@ def test_httt_full_electives_and_compare_data_vs_external(monkeypatch):
     assert out_cmp["comparison"]["winner"] == "hybrid_data_and_external"
     assert "UET.AI3067" in out_cmp["answer"]
     assert any(s["doc_id"] == "ext-httt-mon-tu-chon-dinh-huong" for s in out_cmp["sources"])
+
+
+def test_deepseek_provider_and_sk_key_auto_routing(monkeypatch):
+    import json
+    import urllib.request
+
+    monkeypatch.setenv("GEMINI_API_KEY", "sk-testdeepseekkey1234567890abcdef")
+    monkeypatch.delenv("DEEPSEEK_MODEL", raising=False)
+    monkeypatch.delenv("GEMINI_MODEL", raising=False)
+
+    captured = {}
+
+    class _FakeDSResp:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return json.dumps({
+                "choices": [{"message": {"content": "Mức học phí năm học 2026-2027 là 2.090.000 đồng/tháng."}, "finish_reason": "stop"}]
+            }).encode("utf-8")
+
+    def fake_urlopen(req, timeout=35.0):
+        captured["url"] = req.full_url
+        captured["headers"] = {k.lower(): v for k, v in req.header_items()}
+        captured["body"] = json.loads(req.data.decode("utf-8"))
+        return _FakeDSResp()
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    cfg = {"llm": {"provider": "gemini", "model": "gemini-3-flash-preview"}}
+    out = g.generate("Học phí là bao nhiêu?", HITS, VersionPlan("latest", 2026, "x", (2026,)), cfg)
+
+    assert "2.090.000 đồng/tháng" in out
+    assert captured["url"] == "https://api.deepseek.com/chat/completions"
+    assert captured["headers"]["authorization"] == "Bearer sk-testdeepseekkey1234567890abcdef"
+    assert captured["body"]["model"] == "deepseek-chat"
+    assert captured["body"]["messages"][0]["role"] == "system"
+

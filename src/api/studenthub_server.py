@@ -39,6 +39,67 @@ EVAL_DIR = REPO_ROOT / "runs" / "eval"
 # ---------------------------------------------------------------------------
 # FastAPI app
 # ---------------------------------------------------------------------------
+from types import SimpleNamespace
+
+
+def _patch_portable_deepseek_client(*extra_mods: object) -> None:
+    """Allow portable_runtime.GeminiClient to use DeepSeek sk-... keys without touching pinned release files."""
+    candidates = list(extra_mods) + [
+        sys.modules.get("__main__"),
+        sys.modules.get("portable_runtime"),
+    ]
+    for mod in candidates:
+        cls = getattr(mod, "GeminiClient", None) if mod is not None else None
+        if cls is None or getattr(cls, "_deepseek_patched", False):
+            continue
+        orig_post = cls.post
+
+        def _wrapped_post(self, url, json_payload, timeout, _orig=orig_post):
+            key_str = str(getattr(self, "key", "") or "").strip()
+            if (
+                getattr(self, "transport", None) is None
+                and key_str.startswith("sk-")
+                and not key_str.startswith("sk-ant-")
+            ):
+                import httpx
+
+                raw_model = str(getattr(self, "model", "") or "").strip()
+                ds_model = (
+                    os.environ.get("DEEPSEEK_MODEL", "").strip()
+                    or (raw_model if raw_model and not raw_model.lower().startswith("gemini") else "deepseek-chat")
+                )
+                base_url = os.environ.get("DEEPSEEK_BASE_URL", "https://api.deepseek.com").rstrip("/")
+                endpoint = base_url if base_url.endswith("/chat/completions") else f"{base_url}/chat/completions"
+                body = {
+                    "model": ds_model,
+                    "messages": json_payload["messages"],
+                    "temperature": 0.1,
+                    "max_tokens": 2048,
+                }
+                with httpx.Client(timeout=60, trust_env=False) as client:
+                    resp = client.post(
+                        endpoint,
+                        headers={"Authorization": f"Bearer {key_str}"},
+                        json=body,
+                    )
+                    resp.raise_for_status()
+                    data = resp.json()
+                choice = (data.get("choices") or [{}])[0]
+                content = ((choice.get("message") or {}).get("content") or "")
+                done = "stop" if str(choice.get("finish_reason", "")).lower() == "stop" else "incomplete"
+                return SimpleNamespace(
+                    raise_for_status=lambda: None,
+                    json=lambda: {"message": {"content": content}, "done_reason": done},
+                )
+            return _orig(self, url, json_payload, timeout)
+
+        cls.post = _wrapped_post
+        cls._deepseek_patched = True
+
+
+_patch_portable_deepseek_client()
+
+
 def _maybe_install_advisor_overlay() -> None:
     """Ensure Hải Anh's Academic Advisor 2.0.0 flow is active even on direct uvicorn startup."""
     if "PYTEST_CURRENT_TEST" in os.environ or "CHRONOREG_TEST_REPO" in os.environ:
@@ -53,20 +114,35 @@ def _maybe_install_advisor_overlay() -> None:
         if str(advisor_dir) not in sys.path:
             sys.path.insert(0, str(advisor_dir))
         os.environ.setdefault("CHRONOREG_GROUNDED_PILOT", "1")
-        key = os.environ.get("GEMINI_API_KEY", "").strip()
-        model = os.environ.get("GEMINI_MODEL", "gemini-3-flash-preview").strip()
+        key = (
+            os.environ.get("DEEPSEEK_API_KEY", "").strip()
+            or os.environ.get("GEMINI_API_KEY", "").strip()
+        )
+        default_model = "deepseek-chat" if key.startswith("sk-") else "gemini-3-flash-preview"
+        model = (
+            os.environ.get("DEEPSEEK_MODEL", "").strip()
+            or os.environ.get("GEMINI_MODEL", default_model).strip()
+        )
         if not key:
             try:
                 from dotenv import load_dotenv
-                load_dotenv(REPO_ROOT / ".env", override=False)
-                key = os.environ.get("GEMINI_API_KEY", "").strip()
-                model = os.environ.get("GEMINI_MODEL", model).strip()
+                load_dotenv(REPO_ROOT / ".env", override=False, encoding="utf-8-sig")
+                key = (
+                    os.environ.get("DEEPSEEK_API_KEY", "").strip()
+                    or os.environ.get("GEMINI_API_KEY", "").strip()
+                )
+                default_model = "deepseek-chat" if key.startswith("sk-") else "gemini-3-flash-preview"
+                model = (
+                    os.environ.get("DEEPSEEK_MODEL", "").strip()
+                    or os.environ.get("GEMINI_MODEL", default_model).strip()
+                )
             except Exception:
                 pass
         if key == "your_gemini_api_key_here":
             key = ""
         import portable_runtime as _pr  # type: ignore[import-not-found]
-        _pr.install(self_mod, REPO_ROOT, key=key, model=model or "gemini-3-flash-preview", slm_url=None)
+        _patch_portable_deepseek_client(_pr)
+        _pr.install(self_mod, REPO_ROOT, key=key, model=model or default_model, slm_url=None)
     except Exception:
         pass
 
@@ -906,6 +982,95 @@ async def patch_todo_board_item(item_id: str, req: Request):
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
+_PRIVATE_ADVISOR_QUERY_RE = re.compile(
+    r"\b\d{8,}\b|@|\b(?:mssv|mã sinh viên|ma sinh vien|hồ sơ|ho so|bảng điểm|bang diem|"
+    r"sinh viên này|sinh vien nay|em này|em nay|em đó|em do|lớp mình|lop minh|lớp tôi|lop toi|điểm của|diem cua)\b",
+    re.IGNORECASE,
+)
+
+
+def _maybe_upgrade_deadend_advisor_reply(req_json: Optional[dict], resp_data: dict) -> Optional[dict]:
+    """When Advisor Auto mode hits a clarification/quality-gate dead-end (including asking for major/cohort when class K69-CNTT1 is already open), answer via Chrono-RAG + DeepSeek."""
+    if not isinstance(req_json, dict) or not isinstance(resp_data, dict):
+        return None
+    if req_json.get("mssv") or req_json.get("force_engine") not in (None, "", "auto"):
+        return None
+    meta = resp_data.get("metadata") or {}
+    if meta.get("engine_mode") != "CONTEXT_CLARIFICATION":
+        return None
+    ans_low = str(resp_data.get("answer") or "").lower()
+    # Keep true pronoun clarification ("đang nhắc đến sinh viên nào?") untouched
+    if "sinh viên nào" in ans_low or "mã sinh viên" in ans_low and "không cần mã sinh viên" not in ans_low:
+        return None
+    asks_scope_already_known = any(
+        kw in ans_low
+        for kw in ("ngành", "khóa", "chương trình đào tạo", "năm học", "chưa tìm được thông tin")
+    )
+    if resp_data.get("context_token") is not None and not asks_scope_already_known:
+        return None
+    if not (
+        asks_scope_already_known
+        or meta.get("quality_gate") == "REJECTED"
+        or meta.get("advisor_intent") in ("quality_gate_unresolved", "advisor_clarification")
+        or meta.get("product_fallback_blocked")
+    ):
+        return None
+    question = str(req_json.get("question") or "").strip()
+    if len(question) < 6 or "3626" in question or _PRIVATE_ADVISOR_QUERY_RE.search(question):
+        return None
+    from src.rag.generate import has_llm_credentials, load_dotenv_if_present
+    from src.rag.pipeline import answer as pipeline_answer
+
+    load_dotenv_if_present()
+    if not has_llm_credentials():
+        return None
+    routing = _router.route_decision(question)
+    if routing.risk_tier == "RED":
+        return None
+    roster = _get_active_roster()
+    cls_major = roster.get("major", "Công nghệ Thông tin")
+    cls_cohort = roster.get("cohort", "QH-2024 (K69)")
+    cls_sem = roster.get("semester", "Học kỳ 2025.1 (Năm học 2025-2026)")
+    enriched_q = (
+        f"{question} (Lưu ý ngữ cảnh lớp đang phụ trách nếu câu hỏi chưa nêu ngành/khóa khác: "
+        f"Ngành {cls_major} — CTĐT Chuẩn, Khóa {cls_cohort}, {cls_sem}, tổng 136 tín chỉ)."
+    )
+    pipe_out = pipeline_answer(enriched_q, mode="chrono_rag_llm", clean_display=True)
+    if not pipe_out.get("llm_used"):
+        return None
+    clean_ans = re.sub(r"</?mark>", "", str(pipe_out.get("answer") or "")).strip()
+    if not clean_ans:
+        return None
+    cited = pipe_out.get("cited_doc_ids") or []
+    built = _build_chat_response(
+        question,
+        routing,
+        "chrono_rag_llm",
+        {
+            "predicted_answer": clean_ans,
+            "cited_doc_ids": cited,
+            "latency_ms": pipe_out.get("latency_ms", 0.0),
+            "llm_used": True,
+            "answer_origin": pipe_out.get("answer_origin"),
+            "inference_source": "gemini_api",
+            "engine_mode": "GEMINI_API",
+        },
+    )
+    built["answer"] = clean_ans
+    out_meta = built.setdefault("metadata", {})
+    srcs = pipe_out.get("sources") or []
+    if srcs and isinstance(srcs[0], dict):
+        if srcs[0].get("source_path"):
+            out_meta["source_path"] = srcs[0]["source_path"]
+        if not out_meta.get("doc_title") and srcs[0].get("doc_id"):
+            out_meta["doc_title"] = srcs[0]["doc_id"]
+    out_meta["engine_mode"] = "ADVISOR_EVIDENCE"
+    out_meta["advisor_experience"] = True
+    out_meta["deployment_profile"] = meta.get("deployment_profile", "gemini-public")
+    built["context_token"] = None
+    return built
+
+
 class _NewsAdvisorASGIMiddleware:
     """Intercepts Todo-board & crawled-UET-news questions, and enriches single-student Ask-AI with Todo notes."""
 
@@ -970,6 +1135,17 @@ class _NewsAdvisorASGIMiddleware:
                 except Exception:
                     intercepted_result = None
 
+            if intercepted_result is None:
+                try:
+                    from src.api.roster_advisor import maybe_answer_roster_request
+                    intercepted_result = await run_in_threadpool(
+                        maybe_answer_roster_request,
+                        req_json,
+                        _get_active_roster,
+                    )
+                except Exception:
+                    intercepted_result = None
+
         if intercepted_result is None:
             # Check if single-student Ask-AI has open Todo/Appointment notes to append
             target_mssv = str((req_json or {}).get("mssv") or "").strip()
@@ -995,70 +1171,104 @@ class _NewsAdvisorASGIMiddleware:
                     return {"type": "http.request", "body": raw_body, "more_body": False}
                 return await receive()
 
-            if not todo_footnote:
-                await self.app(scope, replay_receive, send)
-                return
-
-            # Append Todo/Appointment footnote cleanly to JSON or NDJSON stream
             path = scope.get("path")
-            if path == "/api/advisor/chat/stream":
-                async def send_enriched_ndjson(message):
-                    if message.get("type") == "http.response.body":
-                        chunk_bytes = message.get("body", b"")
-                        if chunk_bytes:
-                            text_chunk = chunk_bytes.decode("utf-8", errors="ignore")
-                            out_lines: list[str] = []
-                            for ln in text_chunk.splitlines(keepends=True):
-                                stripped = ln.strip()
-                                if stripped.startswith("{") and '"event":"done"' in stripped.replace(" ", ""):
-                                    try:
-                                        ev = json.loads(stripped)
-                                        if ev.get("event") == "done" and isinstance(ev.get("data"), dict) and isinstance(ev["data"].get("answer"), str):
-                                            out_lines.append(
-                                                json.dumps({"event": "delta", "text": todo_footnote}, ensure_ascii=False, separators=(",", ":")) + "\n"
-                                            )
-                                            ev["data"]["answer"] = ev["data"]["answer"] + todo_footnote
-                                            out_lines.append(
-                                                json.dumps(ev, ensure_ascii=False, separators=(",", ":")) + "\n"
-                                            )
-                                            continue
-                                    except Exception:
-                                        pass
-                                out_lines.append(ln)
-                            message = {**message, "body": "".join(out_lines).encode("utf-8")}
-                    await send(message)
+            if path in ("/api/advisor/chat", "/api/advisor/chat/stream") or todo_footnote:
+                resp_headers_msg: Optional[dict] = None
+                resp_body_parts: list[bytes] = []
 
-                await self.app(scope, replay_receive, send_enriched_ndjson)
+                async def capture_and_enrich_send(message):
+                    nonlocal resp_headers_msg
+                    if message.get("type") == "http.response.start":
+                        resp_headers_msg = dict(message)
+                    elif message.get("type") == "http.response.body":
+                        resp_body_parts.append(message.get("body", b""))
+                        if not message.get("more_body", False) and resp_headers_msg is not None:
+                            full = b"".join(resp_body_parts)
+                            if path == "/api/advisor/chat/stream":
+                                text_chunk = full.decode("utf-8", errors="ignore")
+                                lines = text_chunk.splitlines(keepends=True)
+                                done_ev: Optional[dict] = None
+                                for ln in reversed(lines):
+                                    s_ln = ln.strip()
+                                    if s_ln.startswith("{") and '"event":"done"' in s_ln.replace(" ", ""):
+                                        try:
+                                            parsed_ev = json.loads(s_ln)
+                                            if parsed_ev.get("event") == "done" and isinstance(parsed_ev.get("data"), dict):
+                                                done_ev = parsed_ev
+                                                break
+                                        except Exception:
+                                            pass
+                                upgraded = None
+                                if done_ev is not None and not todo_footnote:
+                                    try:
+                                        upgraded = await run_in_threadpool(
+                                            _maybe_upgrade_deadend_advisor_reply,
+                                            req_json,
+                                            done_ev["data"],
+                                        )
+                                    except Exception:
+                                        upgraded = None
+                                if upgraded is not None:
+                                    import math
+
+                                    ans_txt = str(upgraded.get("answer") or "")
+                                    step = max(12, math.ceil(len(ans_txt) / 12)) if ans_txt else 12
+                                    rebuilt = [json.dumps({"event": "processing"}, ensure_ascii=False, separators=(",", ":")) + "\n"]
+                                    for idx in range(0, len(ans_txt), step):
+                                        rebuilt.append(
+                                            json.dumps({"event": "delta", "text": ans_txt[idx : idx + step]}, ensure_ascii=False, separators=(",", ":")) + "\n"
+                                        )
+                                    rebuilt.append(json.dumps({"event": "done", "data": upgraded}, ensure_ascii=False, separators=(",", ":")) + "\n")
+                                    full = "".join(rebuilt).encode("utf-8")
+                                elif todo_footnote:
+                                    out_lines: list[str] = []
+                                    for ln in lines:
+                                        s_ln = ln.strip()
+                                        if s_ln.startswith("{") and '"event":"done"' in s_ln.replace(" ", ""):
+                                            try:
+                                                ev = json.loads(s_ln)
+                                                if ev.get("event") == "done" and isinstance(ev.get("data"), dict) and isinstance(ev["data"].get("answer"), str):
+                                                    out_lines.append(
+                                                        json.dumps({"event": "delta", "text": todo_footnote}, ensure_ascii=False, separators=(",", ":")) + "\n"
+                                                    )
+                                                    ev["data"]["answer"] = ev["data"]["answer"] + todo_footnote
+                                                    out_lines.append(json.dumps(ev, ensure_ascii=False, separators=(",", ":")) + "\n")
+                                                    continue
+                                            except Exception:
+                                                pass
+                                        out_lines.append(ln)
+                                    full = "".join(out_lines).encode("utf-8")
+                            else:
+                                try:
+                                    obj = json.loads(full.decode("utf-8"))
+                                    if isinstance(obj, dict):
+                                        upgraded_json = None
+                                        if path == "/api/advisor/chat" and not todo_footnote:
+                                            upgraded_json = await run_in_threadpool(
+                                                _maybe_upgrade_deadend_advisor_reply,
+                                                req_json,
+                                                obj,
+                                            )
+                                        if upgraded_json is not None:
+                                            obj = upgraded_json
+                                        elif todo_footnote and isinstance(obj.get("answer"), str):
+                                            obj["answer"] = obj["answer"] + todo_footnote
+                                        full = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+                                except Exception:
+                                    pass
+                            hdrs = [
+                                (k, v)
+                                for k, v in resp_headers_msg.get("headers", [])
+                                if k.lower() != b"content-length"
+                            ] + [(b"content-length", str(len(full)).encode("ascii"))]
+                            resp_headers_msg["headers"] = hdrs
+                            await send(resp_headers_msg)
+                            await send({"type": "http.response.body", "body": full, "more_body": False})
+
+                await self.app(scope, replay_receive, capture_and_enrich_send)
                 return
 
-            resp_headers_msg: Optional[dict] = None
-            resp_body_parts: list[bytes] = []
-
-            async def capture_json_send(message):
-                nonlocal resp_headers_msg
-                if message.get("type") == "http.response.start":
-                    resp_headers_msg = dict(message)
-                elif message.get("type") == "http.response.body":
-                    resp_body_parts.append(message.get("body", b""))
-                    if not message.get("more_body", False) and resp_headers_msg is not None:
-                        full = b"".join(resp_body_parts)
-                        try:
-                            obj = json.loads(full.decode("utf-8"))
-                            if isinstance(obj, dict) and isinstance(obj.get("answer"), str):
-                                obj["answer"] = obj["answer"] + todo_footnote
-                                full = json.dumps(obj, ensure_ascii=False).encode("utf-8")
-                                hdrs = [
-                                    (k, v)
-                                    for k, v in resp_headers_msg.get("headers", [])
-                                    if k.lower() != b"content-length"
-                                ] + [(b"content-length", str(len(full)).encode("ascii"))]
-                                resp_headers_msg["headers"] = hdrs
-                        except Exception:
-                            pass
-                        await send(resp_headers_msg)
-                        await send({"type": "http.response.body", "body": full, "more_body": False})
-
-            await self.app(scope, replay_receive, capture_json_send)
+            await self.app(scope, replay_receive, send)
             return
 
         path = scope.get("path")

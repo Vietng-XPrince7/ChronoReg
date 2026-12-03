@@ -165,6 +165,28 @@ def install(s,root,key='',model='gemini-2.5-flash',slm_url=None):
             def wrapped(req,_old=old):
                 if getattr(req,'force_engine',None)=='continual_lora' and s._router.route_decision(req.question).risk_tier!='RED':
                     return JSONResponse(content={'question':req.question,'answer':unavailable()['predicted_answer'],'routing':{'selected_engine':'continual_lora','actual_engine_used':'continual_lora','risk_tier':'GREEN','detected_signals':[],'routing_reason':'Không có trọng số LoRA trong bản portable'},'metadata':{'engine_mode':'LORA_UNAVAILABLE','source_label':unavailable()['source_label'],'inference_source':'unavailable','model_name':None,'latency_ms':0,'deployment_profile':profile},'context_token':None})
+                if getattr(req, 'force_engine', None) in (
+                    'chrono_rag', 'chrono_rag_llm'
+                ):
+                    category, entities = s.classify_query(
+                        req.question,
+                        roster=s._get_active_roster(),
+                        mssv=getattr(req, 'mssv', None)
+                    )
+
+                    use_gemini = (
+                        category == 'REGULATION'
+                        and not (entities or {}).get('mssv')
+                        and not getattr(req, 'mssv', None)
+                        and public_query(req.question)
+                    )
+
+                    req = req.model_copy(update={
+                        'force_engine': (
+                            'chrono_rag_llm'
+                            if use_gemini else 'chrono_rag'
+                        )
+                    })
                 result=_old(req);data=json.loads(result.body) if hasattr(result,'body') else result
                 data=fix_response(data,profile,public_voice=use_public_voice(req,data))
                 meta=data.get('metadata') or {}
